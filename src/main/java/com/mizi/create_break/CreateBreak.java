@@ -5,6 +5,7 @@ import com.mizi.create_break.block.entity.BlockEntityRegistry;
 import com.mizi.create_break.client.screen.BreakTableScreen;
 import com.mizi.create_break.item.ItemRegistry;
 import com.mizi.create_break.menu.MenuRegistry;
+import com.mizi.create_break.network.PacketHandler;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.resources.ResourceLocation;
@@ -18,31 +19,31 @@ import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
+
 @Mod(CreateBreak.MODID)
 public class CreateBreak {
     public static final String MODID = "create_break";
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public CreateBreak() {
-        IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
+        IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
-        ItemRegistry.ITEMS.register(modBus);
-        BlockRegistry.BLOCKS.register(modBus);
-        CreativeTabRegistry.CREATIVE_MODE_TABS.register(modBus);
-        BlockEntityRegistry.BLOCK_ENTITIES.register(modBus);
-        MenuRegistry.MENUS.register(modBus);
+        ItemRegistry.register(modEventBus);
+        BlockRegistry.register(modEventBus);
+        BlockEntityRegistry.register(modEventBus);
+        MenuRegistry.register(modEventBus);
+        CreativeTabRegistry.CREATIVE_MODE_TABS.register(modEventBus);
 
-        com.mizi.create_break.network.PacketHandler.register();
-
-        modBus.addListener(this::commonSetup);
+        modEventBus.addListener(this::commonSetup);
         MinecraftForge.EVENT_BUS.register(this);
 
-        LOGGER.info("Create Break: 模组内容已加载！");
+        LOGGER.info("Create Break: 初始化中...");
     }
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
-            LOGGER.info("Create Break: 通用设置已完成");
+            PacketHandler.register();
+            LOGGER.info("Create Break: 网络通道与数据包处理程序已就绪");
         });
     }
 
@@ -52,6 +53,7 @@ public class CreateBreak {
         public static void onClientSetup(FMLClientSetupEvent event) {
             event.enqueueWork(() -> {
                 MenuScreens.register(MenuRegistry.BREAK_TABLE_MENU.get(), BreakTableScreen::new);
+                LOGGER.info("Create Break: BreakTableScreen 注册成功");
             });
         }
     }

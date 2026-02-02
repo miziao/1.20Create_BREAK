@@ -2,7 +2,7 @@ package com.mizi.create_break.client.screen;
 
 import com.mizi.create_break.CreateBreak;
 import com.mizi.create_break.menu.BreakTableMenu;
-import com.mizi.create_break.network.ClickStoredItemPacket;
+import com.mizi.create_break.network.ClickStoredItemPayload;
 import com.mizi.create_break.network.PacketHandler;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,13 +12,17 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
     private static final ResourceLocation BG_TEXTURE = new ResourceLocation(CreateBreak.MODID, "textures/gui/break_table_ui.png");
     private static final ResourceLocation CRAFT_SLOT_TEXTURE = new ResourceLocation(CreateBreak.MODID, "textures/gui/craft_ui.png");
+    private static final ResourceLocation ADV_WIDGETS = new ResourceLocation("minecraft", "textures/gui/advancements/widgets.png");
 
     private EditBox searchBox;
     private List<ItemStack> allStoredItems = new ArrayList<>();
@@ -40,9 +44,10 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
         this.addRenderableWidget(this.searchBox);
     }
 
+    // 核心修复：添加 updateStoredItems 方法
     public void updateStoredItems(List<ItemStack> items) {
         this.allStoredItems = items;
-        onSearchChanged(searchBox.getValue());
+        onSearchChanged(this.searchBox.getValue());
     }
 
     private void onSearchChanged(String text) {
@@ -55,9 +60,7 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, delta);
-
         renderStoredItems(graphics, mouseX, mouseY);
-
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -95,7 +98,7 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
 
                 int idx = i + (int)(scrollOffs * Math.max(0, (filteredItems.size() / 9.0) - 5)) * 9;
                 if (idx < filteredItems.size()) {
-                    PacketHandler.INSTANCE.sendToServer(new ClickStoredItemPacket(idx));
+                    PacketHandler.INSTANCE.sendToServer(new ClickStoredItemPayload(idx));
                     return true;
                 }
             }
@@ -114,8 +117,8 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = (width - imageWidth) / 2;
-        int y = (height - imageHeight) / 2;
+        int x = leftPos;
+        int y = topPos;
         graphics.blit(BG_TEXTURE, x, y, 0, 0, imageWidth, imageHeight);
 
         int totalSlots = menu.getTotalCraftingSlots();
@@ -123,6 +126,22 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
             int row = i / 9;
             int col = i % 9;
             graphics.blit(CRAFT_SLOT_TEXTURE, x + 7 + (col * 18), y + 17 + (row * 18), 0, 0, 18, 18, 18, 18);
+        }
+
+        if (this.menu.getBlockEntity().isHasMillstone()) {
+            int iconX = x - 32;
+            int iconY = y + 20;
+
+            graphics.blit(ADV_WIDGETS, iconX, iconY, 0, 0, 26, 26);
+
+            ItemStack millIcon = new ItemStack(Objects.requireNonNull(ForgeRegistries.ITEMS.getValue(new ResourceLocation("create", "millstone"))));
+            if (millIcon.isEmpty()) millIcon = new ItemStack(Items.COBBLESTONE);
+
+            graphics.renderFakeItem(millIcon, iconX + 5, iconY + 5);
+
+            if (mouseX >= iconX && mouseX < iconX + 26 && mouseY >= iconY && mouseY < iconY + 26) {
+                graphics.renderTooltip(this.font, Component.translatable("create.recipe.milling"), mouseX, mouseY);
+            }
         }
     }
 }

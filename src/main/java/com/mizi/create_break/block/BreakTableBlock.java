@@ -2,22 +2,34 @@ package com.mizi.create_break.block;
 
 import com.mizi.create_break.block.entity.BreakTableBlockEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.network.NetworkHooks;
+import org.jetbrains.annotations.Nullable;
 
-public class BreakTableBlock extends Block {
+public class BreakTableBlock extends BaseEntityBlock {
     public BreakTableBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public RenderShape getRenderShape(BlockState pState) {
+        return RenderShape.MODEL;
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new BreakTableBlockEntity(pos, state);
     }
 
     @Override
@@ -28,10 +40,12 @@ public class BreakTableBlock extends Block {
                 table.updateNetwork();
 
                 NetworkHooks.openScreen((ServerPlayer) player, (MenuProvider) be, pos);
+
+                level.sendBlockUpdated(pos, state, state, 3);
+            } else {
+                throw new IllegalStateException("BreakTable 容器提供者丢失!");
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
-
-
 }

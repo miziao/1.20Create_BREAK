@@ -1,5 +1,6 @@
 package com.mizi.create_break;
 
+import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.item.ItemRegistry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -15,7 +16,7 @@ public class CreativeTabRegistry {
     public static final RegistryObject<CreativeModeTab> CREATE_BREAK_TAB = CREATIVE_MODE_TABS.register("create_break_tab",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.create_break_tab"))
-                    .icon(() -> new ItemStack(ItemRegistry.BREAK_TABLE_ITEM.get()))
+                    .icon(() -> new ItemStack(BlockRegistry.BREAK_TABLE.get()))
                     .displayItems((parameters, output) -> {
                         ItemRegistry.ITEMS.getEntries().forEach(entry -> output.accept(entry.get()));
                     })

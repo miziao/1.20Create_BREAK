@@ -14,11 +14,20 @@ public class PacketHandler {
             PROTOCOL_VERSION::equals
     );
 
-    public static void register() {
-        int id = 0;
-        INSTANCE.registerMessage(id++, ItemUpdatePacket.class, ItemUpdatePacket::encode, ItemUpdatePacket::decode, ItemUpdatePacket::handle);
-        INSTANCE.registerMessage(id++, ClickStoredItemPacket.class, ClickStoredItemPacket::encode, ClickStoredItemPacket::decode, ClickStoredItemPacket::handle);
+    private static int packetId = 0;
+    private static int nextId() {
+        return packetId++;
     }
 
+    public static void register() {
+        // 注册物品更新包（服务端 -> 客户端）
+        INSTANCE.registerMessage(nextId(), ItemUpdatePayload.class,
+                ItemUpdatePayload::encode, ItemUpdatePayload::decode,
+                ItemUpdatePayload::handle);
 
+        // 注册点击包（客户端 -> 服务端）
+        INSTANCE.registerMessage(nextId(), ClickStoredItemPayload.class,
+                ClickStoredItemPayload::encode, ClickStoredItemPayload::decode,
+                ClickStoredItemPayload::handle);
+    }
 }
