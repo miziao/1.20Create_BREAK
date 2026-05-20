@@ -2,146 +2,249 @@ package com.mizi.create_break.client.screen;
 
 import com.mizi.create_break.CreateBreak;
 import com.mizi.create_break.menu.BreakTableMenu;
-import com.mizi.create_break.network.ClickStoredItemPayload;
-import com.mizi.create_break.network.PacketHandler;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.ImageButton;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.minecraftforge.fluids.FluidStack;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import java.util.Optional;
 
-public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> {
-    private static final ResourceLocation BG_TEXTURE = new ResourceLocation(CreateBreak.MODID, "textures/gui/break_table_ui.png");
-    private static final ResourceLocation CRAFT_SLOT_TEXTURE = new ResourceLocation(CreateBreak.MODID, "textures/gui/craft_ui.png");
-    private static final ResourceLocation ADV_WIDGETS = new ResourceLocation("minecraft", "textures/gui/advancements/widgets.png");
+@OnlyIn(Dist.CLIENT)
+public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> implements RecipeUpdateListener {
+    private static final ResourceLocation CRAFTING_TABLE_LOCATION =
+            CreateBreak.getResource("textures/gui/break_table_ui.png");
+    private static final ResourceLocation RECIPE_BUTTON_LOCATION =
+            CreateBreak.getMinecraftResource("textures/gui/recipe_button.png");
 
-    private EditBox searchBox;
-    private List<ItemStack> allStoredItems = new ArrayList<>();
-    private List<ItemStack> filteredItems = new ArrayList<>();
-    private float scrollOffs = 0;
+    private final RecipeBookComponent recipeBookComponent = new RecipeBookComponent();
+    private boolean widthTooNarrow;
+    private static final int FLUID_OUTPUT_SLOT_X = 124;
+    private static final int FLUID_OUTPUT_SLOT_Y = 57;
 
-    public BreakTableScreen(BreakTableMenu menu, Inventory playerInv, Component title) {
-        super(menu, playerInv, title);
-        this.imageWidth = 194;
-        this.imageHeight = 240;
+    private int lastFluidOutputSlotErrorPulse = -1;
+    private int fluidOutputSlotFlashTicks = 0;
+
+    private static final int RESULT_SLOT_X = 124;
+    private static final int RESULT_SLOT_Y = 35;
+
+    public BreakTableScreen(BreakTableMenu menu, Inventory playerInventory, Component title) {
+        super(menu, playerInventory, title);
     }
 
     @Override
     protected void init() {
         super.init();
-        this.searchBox = new EditBox(this.font, leftPos + 82, topPos + 6, 80, 10, Component.literal(""));
-        this.searchBox.setBordered(false);
-        this.searchBox.setResponder(this::onSearchChanged);
-        this.addRenderableWidget(this.searchBox);
-    }
-
-    // 核心修复：添加 updateStoredItems 方法
-    public void updateStoredItems(List<ItemStack> items) {
-        this.allStoredItems = items;
-        onSearchChanged(this.searchBox.getValue());
-    }
-
-    private void onSearchChanged(String text) {
-        filteredItems = allStoredItems.stream()
-                .filter(s -> s.getHoverName().getString().toLowerCase().contains(text.toLowerCase()))
-                .toList();
+        this.widthTooNarrow = this.width < 379;
+        if (this.minecraft != null) {
+            this.recipeBookComponent.init(this.width, this.height, this.minecraft, this.widthTooNarrow, this.menu);
+        }
+        this.leftPos = this.recipeBookComponent.updateScreenPosition(this.width, this.imageWidth);
+        this.addRenderableWidget(new ImageButton(this.leftPos + 5, this.height / 2 - 49, 20, 18,
+                0, 0, 19, RECIPE_BUTTON_LOCATION, button -> {
+            this.recipeBookComponent.toggleVisibility();
+            this.leftPos = this.recipeBookComponent.updateScreenPosition(this.width, this.imageWidth);
+            button.setPosition(this.leftPos + 5, this.height / 2 - 49);
+        }));
+        this.addWidget(this.recipeBookComponent);
+        this.setInitialFocus(this.recipeBookComponent);
+        this.titleLabelX = 29;
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        renderBackground(graphics);
-        super.render(graphics, mouseX, mouseY, delta);
-        renderStoredItems(graphics, mouseX, mouseY);
-        renderTooltip(graphics, mouseX, mouseY);
-    }
+    protected void containerTick() {
+        super.containerTick();
+        this.recipeBookComponent.tick();
 
-    private void renderStoredItems(GuiGraphics graphics, int mouseX, int mouseY) {
-        int startX = leftPos + 8;
-        int startY = topPos + 100;
+        int pulse = this.menu.getFluidOutputSlotErrorPulse();
 
-        for (int i = 0; i < 45; i++) {
-            int idx = i + (int)(scrollOffs * Math.max(0, (filteredItems.size() / 9.0) - 5)) * 9;
-            if (idx < filteredItems.size()) {
-                int col = i % 9;
-                int row = i / 9;
-                int ix = startX + col * 18;
-                int iy = startY + row * 18;
+        if (this.lastFluidOutputSlotErrorPulse == -1) {
+            this.lastFluidOutputSlotErrorPulse = pulse;
+        } else if (pulse != this.lastFluidOutputSlotErrorPulse) {
+            this.lastFluidOutputSlotErrorPulse = pulse;
+            this.fluidOutputSlotFlashTicks = 20;
+        }
 
-                graphics.renderItem(filteredItems.get(idx), ix, iy);
-                graphics.renderItemDecorations(this.font, filteredItems.get(idx), ix, iy);
-
-                if (mouseX >= ix && mouseX < ix + 18 && mouseY >= iy && mouseY < iy + 18) {
-                    graphics.fill(ix, iy, ix + 16, iy + 16, 0x80FFFFFF);
-                }
-            }
+        if (this.fluidOutputSlotFlashTicks > 0) {
+            this.fluidOutputSlotFlashTicks--;
         }
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        int startX = leftPos + 8;
-        int startY = topPos + 100;
-        for (int i = 0; i < 45; i++) {
-            int col = i % 9;
-            int row = i / 9;
-            if (mouseX >= startX + col * 18 && mouseX < startX + col * 18 + 18 &&
-                    mouseY >= startY + row * 18 && mouseY < startY + row * 18 + 18) {
-
-                int idx = i + (int)(scrollOffs * Math.max(0, (filteredItems.size() / 9.0) - 5)) * 9;
-                if (idx < filteredItems.size()) {
-                    PacketHandler.INSTANCE.sendToServer(new ClickStoredItemPayload(idx));
-                    return true;
-                }
-            }
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(graphics);
+        if (this.recipeBookComponent.isVisible() && this.widthTooNarrow) {
+            this.renderBg(graphics, partialTick, mouseX, mouseY);
+            this.recipeBookComponent.render(graphics, mouseX, mouseY, partialTick);
+        } else {
+            this.recipeBookComponent.render(graphics, mouseX, mouseY, partialTick);
+            super.render(graphics, mouseX, mouseY, partialTick);
+            this.recipeBookComponent.renderGhostRecipe(graphics, this.leftPos, this.topPos, true, partialTick);
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        this.renderFluidOutputSlotFlash(graphics);
+
+        this.renderFluidResult(graphics);
+        this.renderFluidResultTooltip(graphics, mouseX, mouseY);
+
+        this.renderTooltip(graphics, mouseX, mouseY);
+        this.recipeBookComponent.renderTooltip(graphics, this.leftPos, this.topPos, mouseX, mouseY);
     }
 
-    @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
-        float rows = (float) Math.ceil(filteredItems.size() / 9.0);
-        if (rows > 5) {
-            this.scrollOffs = Mth.clamp(this.scrollOffs - (float) delta / (rows - 5), 0, 1);
+    private void renderFluidResult(GuiGraphics graphics) {
+        FluidStack fluidStack = this.menu.getFluidResultPreview();
+        if (fluidStack.isEmpty()) {
+            return;
         }
-        return true;
+
+        if (!this.menu.getCarried().isEmpty()) {
+            return;
+        }
+
+        IClientFluidTypeExtensions extension = IClientFluidTypeExtensions.of(fluidStack.getFluid());
+        ResourceLocation stillTexture = extension.getStillTexture(fluidStack);
+        TextureAtlasSprite sprite = Minecraft.getInstance()
+                .getTextureAtlas(TextureAtlas.LOCATION_BLOCKS)
+                .apply(stillTexture);
+
+        int color = extension.getTintColor(fluidStack);
+        float alpha = ((color >> 24) & 0xFF) / 255.0F;
+        float red = ((color >> 16) & 0xFF) / 255.0F;
+        float green = ((color >> 8) & 0xFF) / 255.0F;
+        float blue = (color & 0xFF) / 255.0F;
+
+        if (alpha <= 0.0F) {
+            alpha = 1.0F;
+        }
+
+        graphics.setColor(red, green, blue, alpha);
+        graphics.blit(
+                this.leftPos + RESULT_SLOT_X,
+                this.topPos + RESULT_SLOT_Y,
+                0,
+                16,
+                16,
+                sprite
+        );
+        graphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    private void renderFluidResultTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        FluidStack fluidStack = this.menu.getFluidResultPreview();
+        if (fluidStack.isEmpty()) {
+            return;
+        }
+
+        if (!this.isHovering(RESULT_SLOT_X, RESULT_SLOT_Y, 16, 16, mouseX, mouseY)) {
+            return;
+        }
+
+        graphics.renderTooltip(
+                this.font,
+                List.of(
+                        fluidStack.getDisplayName(),
+                        Component.literal(fluidStack.getAmount() + " mB")
+                ),
+                Optional.empty(),
+                mouseX,
+                mouseY
+        );
     }
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        int x = leftPos;
-        int y = topPos;
-        graphics.blit(BG_TEXTURE, x, y, 0, 0, imageWidth, imageHeight);
+        graphics.blit(CRAFTING_TABLE_LOCATION, this.leftPos, this.topPos, 0, 0, this.imageWidth, this.imageHeight);
 
-        int totalSlots = menu.getTotalCraftingSlots();
-        for (int i = 0; i < totalSlots; i++) {
-            int row = i / 9;
-            int col = i % 9;
-            graphics.blit(CRAFT_SLOT_TEXTURE, x + 7 + (col * 18), y + 17 + (row * 18), 0, 0, 18, 18, 18, 18);
+        graphics.blit(
+                CRAFTING_TABLE_LOCATION,
+                this.leftPos + FLUID_OUTPUT_SLOT_X - 1,
+                this.topPos + FLUID_OUTPUT_SLOT_Y - 1,
+                123,
+                34,
+                18,
+                18
+        );
+    }
+
+    @Override
+    protected boolean isHovering(int x, int y, int width, int height, double mouseX, double mouseY) {
+        return (!this.widthTooNarrow || !this.recipeBookComponent.isVisible())
+                && super.isHovering(x, y, width, height, mouseX, mouseY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (this.recipeBookComponent.mouseClicked(mouseX, mouseY, button)) {
+            this.setFocused(this.recipeBookComponent);
+            return true;
+        }
+        return this.widthTooNarrow && this.recipeBookComponent.isVisible()
+                || super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    protected boolean hasClickedOutside(double mouseX, double mouseY, int guiLeft, int guiTop, int mouseButton) {
+        boolean outside = mouseX < guiLeft || mouseY < guiTop
+                || mouseX >= guiLeft + this.imageWidth
+                || mouseY >= guiTop + this.imageHeight;
+        return this.recipeBookComponent.hasClickedOutside(mouseX, mouseY, this.leftPos, this.topPos,
+                this.imageWidth, this.imageHeight, mouseButton) && outside;
+    }
+
+    @Override
+    protected void slotClicked(Slot slot, int slotId, int mouseButton, ClickType type) {
+        super.slotClicked(slot, slotId, mouseButton, type);
+        this.recipeBookComponent.slotClicked(slot);
+    }
+
+    @Override
+    public void recipesUpdated() {
+        this.recipeBookComponent.recipesUpdated();
+    }
+
+    @Override
+    public RecipeBookComponent getRecipeBookComponent() {
+        return this.recipeBookComponent;
+    }
+
+    public void updateStoredItems(List<ItemStack> items) {
+    }
+
+    private void renderFluidOutputSlotFlash(GuiGraphics graphics) {
+        if (this.fluidOutputSlotFlashTicks <= 0) {
+            return;
         }
 
-        if (this.menu.getBlockEntity().isHasMillstone()) {
-            int iconX = x - 32;
-            int iconY = y + 20;
-
-            graphics.blit(ADV_WIDGETS, iconX, iconY, 0, 0, 26, 26);
-
-            ItemStack millIcon = new ItemStack(Objects.requireNonNull(ForgeRegistries.ITEMS.getValue(new ResourceLocation("create", "millstone"))));
-            if (millIcon.isEmpty()) millIcon = new ItemStack(Items.COBBLESTONE);
-
-            graphics.renderFakeItem(millIcon, iconX + 5, iconY + 5);
-
-            if (mouseX >= iconX && mouseX < iconX + 26 && mouseY >= iconY && mouseY < iconY + 26) {
-                graphics.renderTooltip(this.font, Component.translatable("create.recipe.milling"), mouseX, mouseY);
-            }
+        if (this.widthTooNarrow && this.recipeBookComponent.isVisible()) {
+            return;
         }
+
+        int alpha = 80 + this.fluidOutputSlotFlashTicks * 5;
+        if (alpha > 180) {
+            alpha = 180;
+        }
+
+        int color = (alpha << 24) | 0xFF3333;
+
+        graphics.fill(
+                this.leftPos + FLUID_OUTPUT_SLOT_X - 1,
+                this.topPos + FLUID_OUTPUT_SLOT_Y - 1,
+                this.leftPos + FLUID_OUTPUT_SLOT_X + 17,
+                this.topPos + FLUID_OUTPUT_SLOT_Y + 17,
+                color
+        );
     }
 }

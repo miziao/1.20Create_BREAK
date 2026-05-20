@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -22,7 +21,7 @@ public class BreakTableBlock extends BaseEntityBlock {
     }
 
     @Override
-    public RenderShape getRenderShape(BlockState pState) {
+    public RenderShape getRenderShape(BlockState state) {
         return RenderShape.MODEL;
     }
 
@@ -35,15 +34,11 @@ public class BreakTableBlock extends BaseEntityBlock {
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if (!level.isClientSide) {
-            BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof BreakTableBlockEntity table) {
-                table.updateNetwork();
-
-                NetworkHooks.openScreen((ServerPlayer) player, (MenuProvider) be, pos);
-
-                level.sendBlockUpdated(pos, state, state, 3);
+            BlockEntity blockEntity = level.getBlockEntity(pos);
+            if (blockEntity instanceof BreakTableBlockEntity breakTable && player instanceof ServerPlayer serverPlayer) {
+                NetworkHooks.openScreen(serverPlayer, breakTable, pos);
             } else {
-                throw new IllegalStateException("BreakTable 容器提供者丢失!");
+                throw new IllegalStateException("Break table menu provider is missing");
             }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);

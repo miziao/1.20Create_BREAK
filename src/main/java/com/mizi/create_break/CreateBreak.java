@@ -1,9 +1,12 @@
 package com.mizi.create_break;
 
+import com.illusivesoulworks.polymorph.api.PolymorphApi;
+import com.illusivesoulworks.polymorph.client.recipe.widget.PlayerRecipesWidget;
 import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.block.entity.BlockEntityRegistry;
 import com.mizi.create_break.client.screen.BreakTableScreen;
 import com.mizi.create_break.item.ItemRegistry;
+import com.mizi.create_break.menu.BreakTableMenu;
 import com.mizi.create_break.menu.MenuRegistry;
 import com.mizi.create_break.network.PacketHandler;
 import com.mojang.logging.LogUtils;
@@ -19,14 +22,15 @@ import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
+import java.util.Objects;
 
 @Mod(CreateBreak.MODID)
 public class CreateBreak {
     public static final String MODID = "create_break";
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public CreateBreak() {
-        IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
+    public CreateBreak(FMLJavaModLoadingContext context) {
+        IEventBus modEventBus = context.getModEventBus();
 
         ItemRegistry.register(modEventBus);
         BlockRegistry.register(modEventBus);
@@ -37,13 +41,13 @@ public class CreateBreak {
         modEventBus.addListener(this::commonSetup);
         MinecraftForge.EVENT_BUS.register(this);
 
-        LOGGER.info("Create Break: 初始化中...");
+        LOGGER.info("Create Break: initializing");
     }
 
     private void commonSetup(final FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
             PacketHandler.register();
-            LOGGER.info("Create Break: 网络通道与数据包处理程序已就绪");
+            LOGGER.info("Create Break: network channel registered");
         });
     }
 
@@ -53,13 +57,27 @@ public class CreateBreak {
         public static void onClientSetup(FMLClientSetupEvent event) {
             event.enqueueWork(() -> {
                 MenuScreens.register(MenuRegistry.BREAK_TABLE_MENU.get(), BreakTableScreen::new);
-                LOGGER.info("Create Break: BreakTableScreen 注册成功");
+                PolymorphApi.client().registerWidget(screen -> {
+                    if (screen instanceof BreakTableScreen) {
+                        return new PlayerRecipesWidget(screen, screen.getMenu().getSlot(BreakTableMenu.RESULT_SLOT));
+                    }
+                    return null;
+                });
+                LOGGER.info("Create Break: BreakTableScreen registered");
             });
         }
     }
 
-
     public static ResourceLocation getResource(String path) {
-        return new ResourceLocation(MODID, path);
+        return resource(MODID, path);
+    }
+
+    public static ResourceLocation getMinecraftResource(String path) {
+        return resource(ResourceLocation.DEFAULT_NAMESPACE, path);
+    }
+
+    private static ResourceLocation resource(String namespace, String path) {
+        return Objects.requireNonNull(ResourceLocation.tryBuild(namespace, path),
+                () -> "Invalid resource location: " + namespace + ":" + path);
     }
 }

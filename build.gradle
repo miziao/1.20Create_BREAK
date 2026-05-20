@@ -93,8 +93,10 @@ dependencies {
     implementation fg.deobf("curse.maven:jei-238222:6075247")
 
     implementation fg.deobf("curse.maven:create-328085:7178761")
+    implementation fg.deobf("curse.maven:polymorph-388800:6450982")
 
     compileOnly 'org.projectlombok:lombok:1.18.36'
+
     annotationProcessor 'org.projectlombok:lombok:1.18.36'
 
     testCompileOnly 'org.projectlombok:lombok:1.18.36'
