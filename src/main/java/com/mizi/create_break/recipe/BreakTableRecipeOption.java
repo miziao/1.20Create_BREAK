@@ -4,6 +4,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.fluids.FluidStack;
 
@@ -142,6 +143,29 @@ public class BreakTableRecipeOption {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private List<ItemStack> getRemainingItems(CraftingContainer inputs) {
         return ((Recipe) this.recipe).getRemainingItems(inputs);
+    }
+
+    public ItemStack polymorphOutput() {
+        ItemStack result = this.result();
+
+        if (!result.isEmpty()) {
+            return result;
+        }
+
+        List<FluidStack> fluids = this.fluidOutputs();
+        if (fluids.isEmpty() || fluids.get(0).isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+
+        FluidStack fluid = fluids.get(0);
+        ItemStack display = new ItemStack(fluid.getFluid().getBucket());
+
+        if (display.isEmpty()) {
+            display = new ItemStack(Items.BUCKET);
+        }
+
+        display.setHoverName(fluid.getDisplayName());
+        return display;
     }
 
     protected void giveOrDrop(Player player, ItemStack stack) {

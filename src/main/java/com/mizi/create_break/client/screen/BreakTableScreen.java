@@ -105,6 +105,10 @@ public class BreakTableScreen extends AbstractContainerScreen<BreakTableMenu> im
     }
 
     private void renderFluidResult(GuiGraphics graphics) {
+        if (!this.menu.getSlot(BreakTableMenu.RESULT_SLOT).getItem().isEmpty()) {
+            return;
+        }
+
         FluidStack fluidStack = this.menu.getFluidResultPreview();
         if (fluidStack.isEmpty()) {
             return;

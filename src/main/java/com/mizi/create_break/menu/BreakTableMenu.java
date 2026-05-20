@@ -7,6 +7,7 @@ import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.recipe.*;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
@@ -29,6 +30,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -56,10 +58,14 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     private int fluidResultPreviewId = -1;
     private int fluidResultPreviewAmount = 0;
 
+    private String lastRecipeInputSignature = "";
+    private boolean resetPolymorphSelection = true;
+
 
     private final CraftingContainer craftSlots = new TransientCraftingContainer(this, 3, 3);
     private final ResultContainer resultSlots = new ResultContainer();
     private final SimpleContainer fluidOutputSlots = new SimpleContainer(1);
+    @Getter
     private int fluidOutputSlotErrorPulse = 0;
 
     private final ContainerLevelAccess access;
@@ -146,6 +152,44 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             return ContainerLevelAccess.NULL;
         }
         return ContainerLevelAccess.create(level, blockEntity.getBlockPos());
+    }
+
+    private String buildRecipeInputSignature(Level level, BlockPos tablePos) {
+        StringBuilder builder = new StringBuilder();
+
+        appendContainerSignature(builder, "craft", this.craftSlots);
+        appendContainerSignature(builder, "fluid_output", this.fluidOutputSlots);
+
+        BreakTableLinkedStorages.findFirst(level, tablePos)
+                .ifPresent(storage -> appendContainerSignature(builder, "storage", storage));
+
+        return builder.toString();
+    }
+
+    private void appendContainerSignature(StringBuilder builder, String name, Container container) {
+        builder.append(name).append('[');
+
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+
+            if (stack.isEmpty()) {
+                continue;
+            }
+
+            builder.append(slot)
+                    .append('=')
+                    .append(ForgeRegistries.ITEMS.getKey(stack.getItem()))
+                    .append('x')
+                    .append(stack.getCount());
+
+            if (stack.hasTag()) {
+                builder.append(stack.getTag());
+            }
+
+            builder.append(';');
+        }
+
+        builder.append(']');
     }
 
     private Optional<List<BreakTableItemSource>> findIngredientSources(CraftingRecipe recipe, Container linkedStorage) {
@@ -303,6 +347,18 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         }
     }
 
+    private String recipeSortKey(BreakTableRecipeOption option) {
+        if (option.isFluidOnlyResult()) {
+            return option.fluidOutputs().stream()
+                    .filter(fluid -> !fluid.isEmpty())
+                    .findFirst()
+                    .map(fluid -> fluid.getDisplayName().getString())
+                    .orElse("");
+        }
+
+        return option.result().getDescriptionId();
+    }
+
     @Override
     public void slotsChanged(Container container) {
         this.access.execute(this::refreshRecipeOptions);
@@ -311,6 +367,12 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     private void refreshRecipeOptions(Level level, BlockPos tablePos) {
         if (level.isClientSide) {
             return;
+        }
+
+        String inputSignature = buildRecipeInputSignature(level, tablePos);
+        if (!inputSignature.equals(this.lastRecipeInputSignature)) {
+            this.lastRecipeInputSignature = inputSignature;
+            this.resetPolymorphSelection = true;
         }
 
         this.matchingOptions.clear();
@@ -352,7 +414,33 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         updateResultSlot(level);
     }
 
+    private boolean consumesOnlyIgnoredCraftingIngredients(BreakTableRecipeOption option) {
+        List<Integer> consumedSlots = option.consumedSlots();
+
+        if (consumedSlots.isEmpty()) {
+            return false;
+        }
+
+        for (int slot : consumedSlots) {
+            if (slot < 0 || slot >= this.craftSlots.getContainerSize()) {
+                return false;
+            }
+
+            ItemStack stack = this.craftSlots.getItem(slot);
+
+            if (!BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private void addRecipeOption(Level level, BreakTableRecipeOption option) {
+        if (consumesOnlyIgnoredCraftingIngredients(option)) {
+            return;
+        }
+
         ItemStack result = option.result();
 
         if (result.isEmpty()) {
@@ -362,9 +450,61 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             return;
         }
 
-        if (result.isItemEnabled(level.enabledFeatures()) && !hasEquivalentResult(result)) {
-            this.matchingOptions.add(option);
+        if (!result.isItemEnabled(level.enabledFeatures())) {
+            return;
         }
+
+        int existingIndex = findEquivalentResultIndex(result);
+
+        if (existingIndex < 0) {
+            this.matchingOptions.add(option);
+            return;
+        }
+
+        BreakTableRecipeOption existing = this.matchingOptions.get(existingIndex);
+
+        if (isBetterRecipeOption(option, existing)) {
+            this.matchingOptions.set(existingIndex, option);
+        }
+    }
+
+    private int findEquivalentResultIndex(ItemStack result) {
+        for (int i = 0; i < this.matchingOptions.size(); i++) {
+            ItemStack existing = this.matchingOptions.get(i).result();
+
+            if (existing.getCount() == result.getCount()
+                    && ItemStack.isSameItemSameTags(existing, result)) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private boolean isBetterRecipeOption(BreakTableRecipeOption candidate, BreakTableRecipeOption existing) {
+        int candidateCost = getRecipeMaterialCost(candidate);
+        int existingCost = getRecipeMaterialCost(existing);
+
+        if (candidateCost != existingCost) {
+            return candidateCost < existingCost;
+        }
+
+        boolean candidateIsVanillaCrafting = isVanillaCraftingRecipe(candidate);
+        boolean existingIsVanillaCrafting = isVanillaCraftingRecipe(existing);
+
+        if (candidateIsVanillaCrafting != existingIsVanillaCrafting) {
+            return !candidateIsVanillaCrafting;
+        }
+
+        return candidate.recipe().getId().toString().compareTo(existing.recipe().getId().toString()) < 0;
+    }
+
+    private int getRecipeMaterialCost(BreakTableRecipeOption option) {
+        return option.consumedSources().size();
+    }
+
+    private boolean isVanillaCraftingRecipe(BreakTableRecipeOption option) {
+        return option.recipe() instanceof CraftingRecipe;
     }
 
     private boolean hasEquivalentResult(ItemStack result) {
@@ -379,6 +519,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
 
     private void updateResultSlot(Level level) {
         Optional<BreakTableRecipeOption> activeOption = getActiveOption();
+
         ItemStack result = activeOption
                 .map(BreakTableRecipeOption::result)
                 .orElse(ItemStack.EMPTY);
@@ -401,6 +542,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
 
     private void syncFluidResultPreview(Optional<BreakTableRecipeOption> activeOption) {
         FluidStack preview = activeOption
+                .filter(BreakTableRecipeOption::isFluidOnlyResult)
                 .flatMap(option -> option.fluidOutputs().stream()
                         .filter(fluid -> !fluid.isEmpty())
                         .findFirst())
@@ -436,50 +578,54 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     }
 
     private void syncPolymorphRecipes() {
-        Optional<? extends IPlayerRecipeData> recipeData = PolymorphApi.common().getRecipeData(this.player);
-        if (recipeData.isEmpty()) {
+        if (!(this.player instanceof ServerPlayer serverPlayer)) {
             return;
         }
 
-        IPlayerRecipeData playerRecipeData = recipeData.get();
-        playerRecipeData.setContainerMenu(this);
-
-        Optional<? extends Recipe<?>> previousRecipe = playerRecipeData.getSelectedRecipe();
-        Optional<BreakTableRecipeOption> selectedOption = previousRecipe.isPresent()
-                ? findMatchingOption(previousRecipe.get())
-                : Optional.empty();
-        if (selectedOption.isEmpty()) {
-            selectedOption = getFirstNonFluidOnlyOption();
+        Optional<? extends IPlayerRecipeData> recipeDataOptional = PolymorphApi.common().getRecipeData(this.player);
+        if (recipeDataOptional.isEmpty()) {
+            return;
         }
+
+        IPlayerRecipeData playerRecipeData = recipeDataOptional.get();
 
         SortedSet<IRecipePair> recipes = new TreeSet<>();
         for (BreakTableRecipeOption option : this.matchingOptions) {
-            if (option.isFluidOnlyResult()) {
+            ItemStack polymorphOutput = option.polymorphOutput();
+
+            if (polymorphOutput.isEmpty()) {
                 continue;
             }
 
-            recipes.add(new BreakTablePolymorphRecipePair(option.recipe().getId(), option.result()));
+            recipes.add(new BreakTablePolymorphRecipePair(option.recipe().getId(), polymorphOutput));
         }
+
+        Optional<BreakTableRecipeOption> selectedOption = Optional.empty();
+
+        if (!this.resetPolymorphSelection) {
+            Optional<? extends Recipe<?>> selectedRecipe = playerRecipeData.getSelectedRecipe();
+
+            if (selectedRecipe.isPresent()) {
+                selectedOption = findMatchingOption(selectedRecipe.get());
+            }
+        }
+
+        if (this.resetPolymorphSelection || selectedOption.isEmpty()) {
+            selectedOption = getFirstOption();
+        }
+
+        Recipe<?> selectedRecipe = selectedOption
+                .map(BreakTableRecipeOption::recipe)
+                .orElse(null);
 
         playerRecipeData.setRecipesList(recipes);
-        playerRecipeData.setSelectedRecipe(
-                selectedOption
-                        .filter(option -> !option.isFluidOnlyResult())
-                        .map(BreakTableRecipeOption::recipe)
-                        .orElse(null)
-        );
+        playerRecipeData.setSelectedRecipe(selectedRecipe);
 
-        if (this.player instanceof ServerPlayer serverPlayer) {
-            ResourceLocation selectedRecipeId = selectedOption
-                    .filter(option -> !option.isFluidOnlyResult())
-                    .map(BreakTableRecipeOption::recipe)
-                    .map(Recipe::getId)
-                    .orElse(null);
+        ResourceLocation selectedRecipeId = selectedRecipe == null ? null : selectedRecipe.getId();
+        PolymorphApi.common().getPacketDistributor().sendRecipesListS2C(serverPlayer, recipes, selectedRecipeId);
 
-            PolymorphApi.common().getPacketDistributor().sendRecipesListS2C(serverPlayer, recipes, selectedRecipeId);
-        }
+        this.resetPolymorphSelection = false;
     }
-
     private Optional<BreakTableRecipeOption> getFirstNonFluidOnlyOption() {
         return this.matchingOptions.stream()
                 .filter(option -> !option.isFluidOnlyResult())
@@ -487,15 +633,8 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     }
 
     private Optional<BreakTableRecipeOption> getActiveOption() {
-        Optional<BreakTableRecipeOption> firstFluidOnlyOption = this.matchingOptions.stream()
-                .filter(BreakTableRecipeOption::isFluidOnlyResult)
-                .findFirst();
-
-        if (firstFluidOnlyOption.isPresent()) {
-            return firstFluidOnlyOption;
-        }
-
         Optional<? extends IPlayerRecipeData> recipeData = PolymorphApi.common().getRecipeData(this.player);
+
         if (recipeData.isPresent()) {
             Optional<? extends Recipe<?>> selectedRecipe = recipeData.get().getSelectedRecipe();
 
@@ -900,10 +1039,6 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         public int getMaxStackSize(ItemStack stack) {
             return 1;
         }
-    }
-
-    public int getFluidOutputSlotErrorPulse() {
-        return this.fluidOutputSlotErrorPulse;
     }
 
     private void pulseFluidOutputSlotError() {

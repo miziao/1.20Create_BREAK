@@ -16,9 +16,6 @@ public class BlockEntityRegistry {
             BLOCK_ENTITIES.register("break_table_be",
                     () -> BlockEntityType.Builder.of(BreakTableBlockEntity::new, BlockRegistry.BREAK_TABLE.get()).build(null));
 
-    public static final RegistryObject<BlockEntityType<CraftingExtensionBlockEntity>> CRAFTING_EXTENSION_BE =
-            BLOCK_ENTITIES.register("crafting_extension_be",
-                    () -> BlockEntityType.Builder.of(CraftingExtensionBlockEntity::new, BlockRegistry.CRAFTING_EXTENSION_BLOCK.get()).build(null));
 
     public static void register(IEventBus eventBus) {
         BLOCK_ENTITIES.register(eventBus);

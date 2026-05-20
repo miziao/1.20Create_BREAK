@@ -20,9 +20,6 @@ public class BlockRegistry {
     public static final RegistryObject<Block> BREAK_TABLE = registerBlock("break_table",
             () -> new BreakTableBlock(BlockBehaviour.Properties.copy(Blocks.CRAFTING_TABLE)));
 
-    public static final RegistryObject<Block> CRAFTING_EXTENSION_BLOCK = registerBlock("crafting_extension_block",
-            () -> new Block(BlockBehaviour.Properties.copy(Blocks.IRON_BLOCK)));
-
     private static <T extends Block> RegistryObject<T> registerBlock(String name, Supplier<T> blockSupplier) {
         RegistryObject<T> block = BLOCKS.register(name, blockSupplier);
         registerBlockItem(name, block);
