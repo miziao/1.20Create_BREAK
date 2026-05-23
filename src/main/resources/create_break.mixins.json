@@ -9,6 +9,7 @@
     "TestMixin"
   ],
   "client": [
+    "client.SelectionWidgetMixin"
   ],
   "server": [
   ],

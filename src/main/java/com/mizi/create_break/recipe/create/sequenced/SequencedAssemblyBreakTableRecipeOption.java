@@ -34,13 +34,14 @@ public class SequencedAssemblyBreakTableRecipeOption extends BreakTableRecipeOpt
 
     @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
-        for (BreakTableFluidSource source : this.fluidSources) {
-            if (!BreakTableFluidSources.canDrain(inputs, source)) {
-                return BreakTableCraftCheckResult.BLOCKED;
-            }
+        BreakTableCraftCheckResult baseCheck = super.canCraft(player, inputs, fluidOutputs);
+        if (!baseCheck.canCraft()) {
+            return baseCheck;
         }
 
-        return BreakTableCraftCheckResult.READY;
+        return BreakTableFluidSources.canDrainAll(inputs, this.fluidSources)
+                ? BreakTableCraftCheckResult.READY
+                : BreakTableCraftCheckResult.BLOCKED;
     }
 
     @Override

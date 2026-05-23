@@ -7,6 +7,7 @@ import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSources;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.fluids.transfer.FillingRecipe;
+import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.foundation.fluid.FluidIngredient;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -32,24 +33,45 @@ public class SpoutLinkedRecipeProvider implements BreakTableLinkedRecipeProvider
         for (FillingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(fillingRecipeType())) {
             for (int itemSlot = 0; itemSlot < context.inputs().getContainerSize(); itemSlot++) {
                 ItemStack input = context.inputs().getItem(itemSlot);
-                if (input.isEmpty() || !recipe.matches(singleInput(input), context.level())) {
+
+                if (input.isEmpty()) {
                     continue;
                 }
 
-                Optional<BreakTableFluidSource> fluidSource = findFluidSource(context, itemSlot, recipe.getRequiredFluid());
+                if (!recipe.matches(singleInput(input), context.level())) {
+                    continue;
+                }
+
+                Optional<BreakTableFluidSource> fluidSource = findFluidSource(
+                        context,
+                        itemSlot,
+                        recipe.getRequiredFluid()
+                );
+
                 if (fluidSource.isEmpty()) {
                     continue;
                 }
 
-                ItemStack result = recipe.getResultItem(context.level().registryAccess()).copy();
-                if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                    recipes.add(new SpoutFillingBreakTableRecipeOption(
-                            recipe,
-                            result,
-                            List.of(itemSlot),
-                            fluidSource.get()
-                    ));
+                ItemStack result = primaryResult(recipe.getRollableResults());
+
+                if (result.isEmpty()) {
+                    result = recipe.getResultItem(context.level().registryAccess()).copy();
                 }
+
+                if (result.isEmpty()) {
+                    continue;
+                }
+
+                if (!result.isItemEnabled(context.level().enabledFeatures())) {
+                    continue;
+                }
+
+                recipes.add(new SpoutFillingBreakTableRecipeOption(
+                        recipe,
+                        result,
+                        List.of(itemSlot),
+                        fluidSource.get()
+                ));
             }
         }
     }
@@ -59,7 +81,11 @@ public class SpoutLinkedRecipeProvider implements BreakTableLinkedRecipeProvider
         return (RecipeType<FillingRecipe>) AllRecipeTypes.FILLING.getType();
     }
 
-    private Optional<BreakTableFluidSource> findFluidSource(BreakTableRecipeContext context, int itemSlot, FluidIngredient fluidIngredient) {
+    private Optional<BreakTableFluidSource> findFluidSource(
+            BreakTableRecipeContext context,
+            int itemSlot,
+            FluidIngredient fluidIngredient
+    ) {
         return BreakTableFluidSources.find(
                 context.inputs(),
                 itemSlot,
@@ -76,5 +102,13 @@ public class SpoutLinkedRecipeProvider implements BreakTableLinkedRecipeProvider
         handler.setStackInSlot(0, input);
 
         return new RecipeWrapper(handler);
+    }
+
+    private ItemStack primaryResult(List<ProcessingOutput> outputs) {
+        if (outputs.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+
+        return outputs.get(0).getStack().copy();
     }
 }

@@ -1,5 +1,6 @@
 package com.mizi.create_break.recipe.storage;
 
+import com.mizi.create_break.recipe.BreakTableLinkedRecipeProviders;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.Container;
@@ -11,7 +12,11 @@ import net.minecraft.world.level.block.TrappedChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.Set;
 
 public final class BreakTableLinkedStorages {
     private static final Direction[] SEARCH_ORDER = new Direction[]{
@@ -27,12 +32,44 @@ public final class BreakTableLinkedStorages {
     }
 
     public static Optional<Container> findFirst(Level level, BlockPos tablePos) {
-        for (Direction direction : SEARCH_ORDER) {
-            BlockPos storagePos = tablePos.relative(direction);
-            Optional<Container> container = getSupportedContainer(level, storagePos);
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visitedNetwork = new HashSet<>();
+        Set<BlockPos> checkedStorage = new HashSet<>();
 
-            if (container.isPresent()) {
-                return container;
+        queue.add(tablePos);
+
+        while (!queue.isEmpty()) {
+            BlockPos currentPos = queue.remove();
+
+            if (!visitedNetwork.add(currentPos)) {
+                continue;
+            }
+
+            for (Direction direction : SEARCH_ORDER) {
+                BlockPos adjacentPos = currentPos.relative(direction);
+
+                if (!checkedStorage.add(adjacentPos)) {
+                    continue;
+                }
+
+                Optional<Container> container = getSupportedContainer(level, adjacentPos);
+                if (container.isPresent()) {
+                    return container;
+                }
+            }
+
+            for (Direction direction : SEARCH_ORDER) {
+                BlockPos nextPos = currentPos.relative(direction);
+
+                if (visitedNetwork.contains(nextPos)) {
+                    continue;
+                }
+
+                BlockState nextState = level.getBlockState(nextPos);
+
+                if (BreakTableLinkedRecipeProviders.isLinkedBlock(level, tablePos, nextPos, nextState)) {
+                    queue.add(nextPos);
+                }
             }
         }
 
@@ -59,7 +96,7 @@ public final class BreakTableLinkedStorages {
         return Optional.empty();
     }
 
-    private static boolean isSupportedStorageBlock(BlockState state) {
+    public static boolean isSupportedStorageBlock(BlockState state) {
         return state.getBlock() instanceof ChestBlock
                 || state.getBlock() instanceof TrappedChestBlock
                 || state.getBlock() instanceof BarrelBlock

@@ -237,7 +237,7 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
                 getStack(context, linkedStorage, heldSource.get())
         );
 
-        return Optional.of(new SourcePair(processedSource.get(), heldSource.get(), wrapper));
+        return Optional.of(new SourcePair(processedSource.get(), heldSource.get()));
     }
 
     private Optional<BreakTableItemSource> findSource(
@@ -504,8 +504,7 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
 
     private record SourcePair(
             BreakTableItemSource processedSource,
-            BreakTableItemSource heldSource,
-            RecipeWrapper wrapper
+            BreakTableItemSource heldSource
     ) {
     }
 }

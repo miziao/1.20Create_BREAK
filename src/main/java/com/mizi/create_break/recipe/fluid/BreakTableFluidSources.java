@@ -7,6 +7,8 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -30,14 +32,26 @@ public final class BreakTableFluidSources {
                 continue;
             }
 
-            IFluidHandlerItem fluidHandler = tankStack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
+            IFluidHandlerItem fluidHandler = tankStack
+                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                    .orElse(null);
+
             if (fluidHandler == null) {
                 continue;
             }
 
             for (int tank = 0; tank < fluidHandler.getTanks(); tank++) {
                 FluidStack stored = fluidHandler.getFluidInTank(tank).copy();
-                if (stored.isEmpty() || stored.getAmount() < requiredAmount || !fluidPredicate.test(stored)) {
+
+                if (stored.isEmpty()) {
+                    continue;
+                }
+
+                if (stored.getAmount() < requiredAmount) {
+                    continue;
+                }
+
+                if (!fluidPredicate.test(stored)) {
                     continue;
                 }
 
@@ -49,15 +63,113 @@ public final class BreakTableFluidSources {
         return Optional.empty();
     }
 
+    public static boolean canDrain(CraftingContainer inputs, BreakTableFluidSource source) {
+        return canDrainAll(inputs, List.of(source));
+    }
+
+    public static boolean canDrainAll(CraftingContainer inputs, List<BreakTableFluidSource> sources) {
+        List<SimulatedFluidTank> simulatedTanks = createSimulatedTanks(inputs);
+
+        for (BreakTableFluidSource source : sources) {
+            FluidStack requested = source.fluid().copy();
+
+            if (requested.isEmpty()) {
+                continue;
+            }
+
+            boolean drained = drainFromSimulatedTanks(simulatedTanks, source.slot(), requested);
+
+            if (!drained) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static List<SimulatedFluidTank> createSimulatedTanks(CraftingContainer inputs) {
+        List<SimulatedFluidTank> simulatedTanks = new ArrayList<>();
+
+        for (int slot = 0; slot < inputs.getContainerSize(); slot++) {
+            ItemStack tankStack = inputs.getItem(slot);
+
+            if (tankStack.isEmpty()) {
+                continue;
+            }
+
+            IFluidHandlerItem fluidHandler = tankStack
+                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                    .orElse(null);
+
+            if (fluidHandler == null) {
+                continue;
+            }
+
+            for (int tank = 0; tank < fluidHandler.getTanks(); tank++) {
+                FluidStack stored = fluidHandler.getFluidInTank(tank).copy();
+
+                if (stored.isEmpty()) {
+                    continue;
+                }
+
+                simulatedTanks.add(new SimulatedFluidTank(slot, tank, stored));
+            }
+        }
+
+        return simulatedTanks;
+    }
+
+    private static boolean drainFromSimulatedTanks(
+            List<SimulatedFluidTank> simulatedTanks,
+            int slot,
+            FluidStack requested
+    ) {
+        int remainingAmount = requested.getAmount();
+
+        for (SimulatedFluidTank simulatedTank : simulatedTanks) {
+            if (simulatedTank.slot() != slot) {
+                continue;
+            }
+
+            FluidStack available = simulatedTank.fluid();
+
+            if (available.isEmpty()) {
+                continue;
+            }
+
+            if (!available.isFluidEqual(requested)) {
+                continue;
+            }
+
+            int drainedAmount = Math.min(available.getAmount(), remainingAmount);
+            available.shrink(drainedAmount);
+            remainingAmount -= drainedAmount;
+
+            if (remainingAmount <= 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static boolean drain(CraftingContainer inputs, BreakTableFluidSource source) {
         ItemStack tankStack = inputs.getItem(source.slot());
+
         if (tankStack.isEmpty()) {
             return false;
         }
 
-        IFluidHandlerItem fluidHandler = tankStack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
+        IFluidHandlerItem fluidHandler = tankStack
+                .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                .orElse(null);
+
+        if (fluidHandler == null) {
+            return false;
+        }
 
         FluidStack requested = source.fluid().copy();
+
         FluidStack simulated = fluidHandler.drain(requested, IFluidHandler.FluidAction.SIMULATE);
         if (simulated.getAmount() < requested.getAmount()) {
             return false;
@@ -73,16 +185,6 @@ public final class BreakTableFluidSources {
         return true;
     }
 
-    public static boolean canDrain(CraftingContainer inputs, BreakTableFluidSource source) {
-        ItemStack tankStack = inputs.getItem(source.slot());
-        if (tankStack.isEmpty()) {
-            return false;
-        }
-
-        IFluidHandlerItem fluidHandler = tankStack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
-
-        FluidStack requested = source.fluid().copy();
-        FluidStack simulated = fluidHandler.drain(requested, IFluidHandler.FluidAction.SIMULATE);
-        return simulated.getAmount() >= requested.getAmount();
+    private record SimulatedFluidTank(int slot, int tank, FluidStack fluid) {
     }
 }

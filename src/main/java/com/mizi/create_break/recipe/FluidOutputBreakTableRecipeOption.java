@@ -35,6 +35,11 @@ public class FluidOutputBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
+        BreakTableCraftCheckResult baseCheck = super.canCraft(player, inputs, fluidOutputs);
+        if (!baseCheck.canCraft()) {
+            return baseCheck;
+        }
+
         return BreakTableFluidOutputs.canStore(fluidOutputs, this.fluidOutputs)
                 ? BreakTableCraftCheckResult.READY
                 : BreakTableCraftCheckResult.BLOCKED_BY_FLUID_OUTPUT;

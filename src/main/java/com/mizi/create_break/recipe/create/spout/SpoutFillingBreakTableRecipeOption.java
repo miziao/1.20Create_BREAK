@@ -27,7 +27,12 @@ public class SpoutFillingBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
-        return BreakTableFluidSources.canDrain(inputs, this.fluidSource)
+        BreakTableCraftCheckResult baseCheck = super.canCraft(player, inputs, fluidOutputs);
+        if (!baseCheck.canCraft()) {
+            return baseCheck;
+        }
+
+        return BreakTableFluidSources.canDrainAll(inputs, List.of(this.fluidSource))
                 ? BreakTableCraftCheckResult.READY
                 : BreakTableCraftCheckResult.BLOCKED;
     }

@@ -1,12 +1,16 @@
 package com.mizi.create_break.recipe.create.crushing;
 
+import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
+import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.crusher.CrushingRecipe;
 import com.simibubi.create.content.kinetics.millstone.MillingRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -16,7 +20,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.OptionalInt;
+import java.util.Optional;
 import java.util.Set;
 
 public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
@@ -29,50 +33,81 @@ public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipe
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Set<Integer> slotsWithCrushingRecipe = collectCrushingRecipes(context, recipes);
+        Container linkedStorage = BreakTableLinkedStorages
+                .findFirst(context.level(), context.tablePos())
+                .orElse(null);
 
-        // 粉碎轮原版逻辑：没有 CRUSHING 配方时，才回退到 MILLING 配方
-        collectMillingFallbackRecipes(context, recipes, slotsWithCrushingRecipe);
+        Set<BreakTableItemSource> sourcesWithCrushingRecipe = collectCrushingRecipes(
+                context,
+                recipes,
+                linkedStorage
+        );
+
+        collectMillingFallbackRecipes(
+                context,
+                recipes,
+                linkedStorage,
+                sourcesWithCrushingRecipe
+        );
     }
 
-    private Set<Integer> collectCrushingRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Set<Integer> matchedSlots = new HashSet<>();
+    private Set<BreakTableItemSource> collectCrushingRecipes(
+            BreakTableRecipeContext context,
+            List<BreakTableRecipeOption> recipes,
+            Container linkedStorage
+    ) {
+        Set<BreakTableItemSource> matchedSources = new HashSet<>();
 
         for (CrushingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(crushingRecipeType())) {
-            OptionalInt inputSlot = findInputSlot(context, recipe);
+            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);
 
-            if (inputSlot.isEmpty()) {
+            if (sourceMatch.isEmpty()) {
                 continue;
             }
 
-            int slot = inputSlot.getAsInt();
-            matchedSlots.add(slot);
+            BreakTableItemSource source = sourceMatch.get().source();
+            matchedSources.add(source);
 
-            addProcessingRecipeOption(context, recipes, recipe, slot, recipe.getRollableResults());
+            addProcessingRecipeOption(
+                    context,
+                    recipes,
+                    recipe,
+                    source,
+                    sourceMatch.get().linkedStorage(),
+                    recipe.getRollableResults()
+            );
         }
 
-        return matchedSlots;
+        return matchedSources;
     }
 
     private void collectMillingFallbackRecipes(
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
-            Set<Integer> slotsWithCrushingRecipe
+            Container linkedStorage,
+            Set<BreakTableItemSource> sourcesWithCrushingRecipe
     ) {
         for (MillingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(millingRecipeType())) {
-            OptionalInt inputSlot = findInputSlot(context, recipe);
+            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);
 
-            if (inputSlot.isEmpty()) {
+            if (sourceMatch.isEmpty()) {
                 continue;
             }
 
-            int slot = inputSlot.getAsInt();
+            BreakTableItemSource source = sourceMatch.get().source();
 
-            if (slotsWithCrushingRecipe.contains(slot)) {
+            if (sourcesWithCrushingRecipe.contains(source)) {
                 continue;
             }
 
-            addProcessingRecipeOption(context, recipes, recipe, slot, recipe.getRollableResults());
+            addProcessingRecipeOption(
+                    context,
+                    recipes,
+                    recipe,
+                    source,
+                    sourceMatch.get().linkedStorage(),
+                    recipe.getRollableResults()
+            );
         }
     }
 
@@ -80,53 +115,100 @@ public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipe
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
             net.minecraft.world.item.crafting.Recipe<?> recipe,
-            int inputSlot,
+            BreakTableItemSource source,
+            Container linkedStorage,
             List<ProcessingOutput> outputs
     ) {
         ItemStack result = primaryResult(outputs);
 
-        if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-            recipes.add(new CrushingWheelBreakTableRecipeOption(
-                    recipe,
-                    result,
-                    List.of(inputSlot),
-                    bonusOutputs(outputs)
-            ));
+        if (result.isEmpty()) {
+            return;
         }
+
+        if (!result.isItemEnabled(context.level().enabledFeatures())) {
+            return;
+        }
+
+        recipes.add(new CrushingWheelBreakTableRecipeOption(
+                recipe,
+                result,
+                List.of(source),
+                linkedStorage,
+                bonusOutputs(outputs)
+        ));
     }
 
-    @SuppressWarnings("unchecked")
-    private RecipeType<CrushingRecipe> crushingRecipeType() {
-        return (RecipeType<CrushingRecipe>) AllRecipeTypes.CRUSHING.getType();
-    }
-
-    @SuppressWarnings("unchecked")
-    private RecipeType<MillingRecipe> millingRecipeType() {
-        return (RecipeType<MillingRecipe>) AllRecipeTypes.MILLING.getType();
-    }
-
-    private OptionalInt findInputSlot(BreakTableRecipeContext context, CrushingRecipe recipe) {
+    private Optional<SourceMatch> findInputSource(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            CrushingRecipe recipe
+    ) {
         for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
             ItemStack stack = context.inputs().getItem(slot);
 
-            if (!stack.isEmpty() && recipe.matches(singleInput(stack), context.level())) {
-                return OptionalInt.of(slot);
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            if (recipe.matches(singleInput(stack), context.level())) {
+                return Optional.of(new SourceMatch(BreakTableItemSource.craft(slot), null));
             }
         }
 
-        return OptionalInt.empty();
+        if (linkedStorage != null) {
+            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+                ItemStack stack = linkedStorage.getItem(slot);
+
+                if (!canUseStack(stack)) {
+                    continue;
+                }
+
+                if (recipe.matches(singleInput(stack), context.level())) {
+                    return Optional.of(new SourceMatch(BreakTableItemSource.storage(slot), linkedStorage));
+                }
+            }
+        }
+
+        return Optional.empty();
     }
 
-    private OptionalInt findInputSlot(BreakTableRecipeContext context, MillingRecipe recipe) {
+    private Optional<SourceMatch> findInputSource(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            MillingRecipe recipe
+    ) {
         for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
             ItemStack stack = context.inputs().getItem(slot);
 
-            if (!stack.isEmpty() && recipe.matches(singleInput(stack), context.level())) {
-                return OptionalInt.of(slot);
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            if (recipe.matches(singleInput(stack), context.level())) {
+                return Optional.of(new SourceMatch(BreakTableItemSource.craft(slot), null));
             }
         }
 
-        return OptionalInt.empty();
+        if (linkedStorage != null) {
+            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+                ItemStack stack = linkedStorage.getItem(slot);
+
+                if (!canUseStack(stack)) {
+                    continue;
+                }
+
+                if (recipe.matches(singleInput(stack), context.level())) {
+                    return Optional.of(new SourceMatch(BreakTableItemSource.storage(slot), linkedStorage));
+                }
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    private boolean canUseStack(ItemStack stack) {
+        return !stack.isEmpty()
+                && !BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
     }
 
     private RecipeWrapper singleInput(ItemStack stack) {
@@ -155,7 +237,20 @@ public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipe
         return List.copyOf(outputs.subList(1, outputs.size()));
     }
 
+    @SuppressWarnings("unchecked")
+    private RecipeType<CrushingRecipe> crushingRecipeType() {
+        return (RecipeType<CrushingRecipe>) AllRecipeTypes.CRUSHING.getType();
+    }
+
+    @SuppressWarnings("unchecked")
+    private RecipeType<MillingRecipe> millingRecipeType() {
+        return (RecipeType<MillingRecipe>) AllRecipeTypes.MILLING.getType();
+    }
+
     private boolean isCrushingWheel(BlockState state) {
         return CRUSHING_WHEEL_ID.equals(String.valueOf(ForgeRegistries.BLOCKS.getKey(state.getBlock())));
+    }
+
+    private record SourceMatch(BreakTableItemSource source, Container linkedStorage) {
     }
 }

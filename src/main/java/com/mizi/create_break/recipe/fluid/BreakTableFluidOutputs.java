@@ -9,14 +9,17 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 public final class BreakTableFluidOutputs {
     private BreakTableFluidOutputs() {
     }
 
     public static boolean isFluidContainer(ItemStack stack) {
-        return !stack.isEmpty() && stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).isPresent();
+        return !stack.isEmpty()
+                && stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).isPresent();
     }
 
     public static boolean shouldIgnoreAsCraftingIngredient(ItemStack stack) {
@@ -53,7 +56,7 @@ public final class BreakTableFluidOutputs {
     }
 
     public static boolean canStore(Container outputSlots, List<FluidStack> fluids) {
-        return canStore(outputSlots.getItem(0), fluids);
+        return simulateFill(outputSlots, fluids).isPresent();
     }
 
     public static boolean canStore(ItemStack containerStack, List<FluidStack> fluids) {
@@ -94,47 +97,80 @@ public final class BreakTableFluidOutputs {
     }
 
     public static boolean fill(Container outputSlots, List<FluidStack> fluids) {
-        if (fluids.isEmpty()) {
-            return true;
-        }
-
-        ItemStack containerStack = outputSlots.getItem(0);
-        if (containerStack.isEmpty()) {
+        Optional<List<ItemStack>> updatedStacks = simulateFill(outputSlots, fluids);
+        if (updatedStacks.isEmpty()) {
             return false;
         }
 
-        if (!canStore(containerStack, fluids)) {
-            return false;
+        for (int slot = 0; slot < outputSlots.getContainerSize(); slot++) {
+            outputSlots.setItem(slot, updatedStacks.get().get(slot));
         }
 
-        ItemStack updatedContainer = singleContainerCopy(containerStack);
+        outputSlots.setChanged();
+        return true;
+    }
+
+    private static Optional<List<ItemStack>> simulateFill(Container outputSlots, List<FluidStack> fluids) {
+        List<ItemStack> simulatedStacks = copyContainerContents(outputSlots);
 
         for (FluidStack fluid : fluids) {
             if (fluid.isEmpty()) {
                 continue;
             }
 
-            IFluidHandlerItem fluidHandler = updatedContainer
-                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
-                    .orElse(null);
+            boolean stored = false;
 
-            if (fluidHandler == null) {
-                return false;
+            for (int slot = 0; slot < simulatedStacks.size(); slot++) {
+                Optional<ItemStack> updatedStack = fillSingleContainer(simulatedStacks.get(slot), fluid);
+                if (updatedStack.isEmpty()) {
+                    continue;
+                }
+
+                simulatedStacks.set(slot, updatedStack.get());
+                stored = true;
+                break;
             }
 
-            FluidStack requested = fluid.copy();
-            int filled = fluidHandler.fill(requested, IFluidHandler.FluidAction.EXECUTE);
-
-            if (filled < requested.getAmount()) {
-                return false;
+            if (!stored) {
+                return Optional.empty();
             }
-
-            updatedContainer = fluidHandler.getContainer();
         }
 
-        outputSlots.setItem(0, updatedContainer);
-        outputSlots.setChanged();
-        return true;
+        return Optional.of(simulatedStacks);
+    }
+
+    private static List<ItemStack> copyContainerContents(Container outputSlots) {
+        List<ItemStack> copies = new ArrayList<>();
+
+        for (int slot = 0; slot < outputSlots.getContainerSize(); slot++) {
+            copies.add(outputSlots.getItem(slot).copy());
+        }
+
+        return copies;
+    }
+
+    private static Optional<ItemStack> fillSingleContainer(ItemStack containerStack, FluidStack fluid) {
+        if (containerStack.isEmpty() || containerStack.getCount() != 1) {
+            return Optional.empty();
+        }
+
+        ItemStack updatedContainer = singleContainerCopy(containerStack);
+        IFluidHandlerItem fluidHandler = updatedContainer
+                .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                .orElse(null);
+
+        if (fluidHandler == null) {
+            return Optional.empty();
+        }
+
+        FluidStack requested = fluid.copy();
+        int filled = fluidHandler.fill(requested, IFluidHandler.FluidAction.EXECUTE);
+
+        if (filled < requested.getAmount()) {
+            return Optional.empty();
+        }
+
+        return Optional.of(fluidHandler.getContainer());
     }
 
     private static ItemStack singleContainerCopy(ItemStack stack) {

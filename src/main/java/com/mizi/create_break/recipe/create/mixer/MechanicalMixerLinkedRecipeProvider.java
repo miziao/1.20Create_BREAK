@@ -1,16 +1,19 @@
 package com.mizi.create_break.recipe.create.mixer;
 
+import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidInputMatcher;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
+import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.fluids.potion.PotionMixingRecipes;
 import com.simibubi.create.content.kinetics.mixer.MixingRecipe;
 import com.simibubi.create.content.processing.basin.BasinRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
-import com.simibubi.create.foundation.fluid.FluidIngredient;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -18,10 +21,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.lang.reflect.Method;
@@ -43,29 +43,32 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
         Set<String> addedRecipeIds = new HashSet<>();
+        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
 
-        collectMixingRecipes(context, recipes, addedRecipeIds);
-        collectAutoBrewingRecipes(context, recipes, addedRecipeIds);
-        collectAutoShapelessRecipes(context, recipes, addedRecipeIds);
+        collectMixingRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
+        collectAutoBrewingRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
+        collectAutoShapelessRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
     }
 
     private void collectMixingRecipes(
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
-            Set<String> addedRecipeIds
+            Set<String> addedRecipeIds,
+            Container linkedStorage
     ) {
         for (MixingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(mixingRecipeType())) {
-            addBasinRecipeOption(context, recipes, addedRecipeIds, recipe);
+            addBasinRecipeOption(context, recipes, addedRecipeIds, recipe, linkedStorage);
         }
     }
 
     private void collectAutoBrewingRecipes(
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
-            Set<String> addedRecipeIds
+            Set<String> addedRecipeIds,
+            Container linkedStorage
     ) {
         for (MixingRecipe recipe : getPotionMixingRecipes(context.level())) {
-            addBasinRecipeOption(context, recipes, addedRecipeIds, recipe);
+            addBasinRecipeOption(context, recipes, addedRecipeIds, recipe, linkedStorage);
         }
     }
 
@@ -89,14 +92,12 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
 
             method.setAccessible(true);
 
-            Object value;
             Class<?> parameterType = method.getParameterTypes()[0];
-            if (Level.class.isAssignableFrom(parameterType)) {
-                value = method.invoke(null, level);
-            } else {
+            if (!Level.class.isAssignableFrom(parameterType)) {
                 return false;
             }
 
+            Object value = method.invoke(null, level);
             if (!(value instanceof Map<?, ?> map)) {
                 return false;
             }
@@ -126,11 +127,11 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
                 method.setAccessible(true);
                 Class<?> parameterType = method.getParameterTypes()[0];
 
-                if (Level.class.isAssignableFrom(parameterType)) {
-                    value = method.invoke(null, level);
-                } else {
+                if (!Level.class.isAssignableFrom(parameterType)) {
                     return;
                 }
+
+                value = method.invoke(null, level);
             } else {
                 method = findPotionMethod("createRecipes", 0);
                 if (method == null) {
@@ -149,6 +150,7 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
                 addPotionRecipeObject(recipeObject, result);
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // 当前 Create 版本如果不能读取动态酿造配方，就跳过自动酿造。
         }
     }
 
@@ -182,7 +184,8 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
     private void collectAutoShapelessRecipes(
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
-            Set<String> addedRecipeIds
+            Set<String> addedRecipeIds,
+            Container linkedStorage
     ) {
         for (CraftingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
             if (recipe instanceof ShapedRecipe) {
@@ -190,15 +193,20 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
             }
 
             List<Ingredient> ingredients = recipe.getIngredients().stream()
-                    .filter(ingredient -> !ingredient.isEmpty())
+                    .filter(this::isUsableItemIngredient)
                     .toList();
 
             if (ingredients.size() <= 1) {
                 continue;
             }
 
-            Optional<List<Integer>> itemSlots = findItemIngredientSlots(context, ingredients);
-            if (itemSlots.isEmpty()) {
+            Optional<List<BreakTableItemSource>> itemSources = findItemIngredientSources(
+                    context,
+                    ingredients,
+                    linkedStorage
+            );
+
+            if (itemSources.isEmpty()) {
                 continue;
             }
 
@@ -213,7 +221,12 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
             }
 
             if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                recipes.add(new BreakTableRecipeOption(recipe, result, itemSlots.get()));
+                recipes.add(new BreakTableRecipeOption(
+                        recipe,
+                        result,
+                        itemSources.get(),
+                        linkedStorage
+                ));
             }
         }
     }
@@ -222,19 +235,31 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
             BreakTableRecipeContext context,
             List<BreakTableRecipeOption> recipes,
             Set<String> addedRecipeIds,
-            BasinRecipe recipe
+            BasinRecipe recipe,
+            Container linkedStorage
     ) {
-        Optional<List<Integer>> itemSlots = findItemIngredientSlots(context, recipe.getIngredients());
-        if (itemSlots.isEmpty()) {
+        Optional<List<BreakTableItemSource>> itemSources = findItemIngredientSources(
+                context,
+                recipe.getIngredients(),
+                linkedStorage
+        );
+
+        if (itemSources.isEmpty()) {
             return;
         }
 
-        Optional<List<BreakTableFluidSource>> fluidSources = findFluidSources(context, recipe.getFluidIngredients(), itemSlots.get());
+        Optional<List<BreakTableFluidSource>> fluidSources = BreakTableFluidInputMatcher.find(
+                context.inputs(),
+                recipe.getFluidIngredients(),
+                itemSources.get()
+        );
+
         if (fluidSources.isEmpty()) {
             return;
         }
 
         List<ProcessingOutput> outputs = recipe.getRollableResults();
+
         List<FluidStack> fluidOutputs = recipe.getFluidResults().stream()
                 .filter(fluid -> !fluid.isEmpty())
                 .map(FluidStack::copy)
@@ -259,7 +284,8 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
         recipes.add(new MixerBreakTableRecipeOption(
                 recipe,
                 result,
-                itemSlots.get(),
+                itemSources.get(),
+                linkedStorage,
                 bonusOutputs,
                 fluidOutputs,
                 fluidSources.get()
@@ -271,36 +297,74 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
         return (RecipeType<MixingRecipe>) AllRecipeTypes.MIXING.getType();
     }
 
-    private Optional<List<Integer>> findItemIngredientSlots(
+    private Optional<List<BreakTableItemSource>> findItemIngredientSources(
             BreakTableRecipeContext context,
-            List<Ingredient> ingredients
+            List<Ingredient> ingredients,
+            Container linkedStorage
     ) {
         List<Ingredient> filteredIngredients = ingredients.stream()
-                .filter(ingredient -> !ingredient.isEmpty())
+                .filter(this::isUsableItemIngredient)
                 .toList();
 
-        int[] remainingCounts = new int[context.inputs().getContainerSize()];
+        AvailableIngredientPool pool = createAvailableIngredientPool(context, linkedStorage);
+
+        List<BreakTableItemSource> ingredientSources = new ArrayList<>();
+        for (int i = 0; i < filteredIngredients.size(); i++) {
+            ingredientSources.add(null);
+        }
+
+        return assignIngredient(context, filteredIngredients, pool, ingredientSources, 0)
+                ? Optional.of(ingredientSources)
+                : Optional.empty();
+    }
+
+    private AvailableIngredientPool createAvailableIngredientPool(
+            BreakTableRecipeContext context,
+            Container linkedStorage
+    ) {
+        List<BreakTableItemSource> sources = new ArrayList<>();
+        List<Integer> counts = new ArrayList<>();
 
         for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
             ItemStack stack = context.inputs().getItem(slot);
-            remainingCounts[slot] = isFluidContainer(stack) ? 0 : stack.getCount();
+
+            if (stack.isEmpty()) {
+                continue;
+            }
+
+            if (isFluidContainer(stack)) {
+                continue;
+            }
+
+            sources.add(BreakTableItemSource.craft(slot));
+            counts.add(stack.getCount());
         }
 
-        List<Integer> ingredientSlots = new ArrayList<>();
-        for (int i = 0; i < filteredIngredients.size(); i++) {
-            ingredientSlots.add(-1);
+        if (linkedStorage != null) {
+            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+                ItemStack stack = linkedStorage.getItem(slot);
+
+                if (stack.isEmpty()) {
+                    continue;
+                }
+
+                if (isFluidContainer(stack)) {
+                    continue;
+                }
+
+                sources.add(BreakTableItemSource.storage(slot));
+                counts.add(stack.getCount());
+            }
         }
 
-        return assignIngredient(context, filteredIngredients, remainingCounts, ingredientSlots, 0)
-                ? Optional.of(ingredientSlots)
-                : Optional.empty();
+        return new AvailableIngredientPool(sources, counts, linkedStorage);
     }
 
     private boolean assignIngredient(
             BreakTableRecipeContext context,
             List<Ingredient> ingredients,
-            int[] remainingCounts,
-            List<Integer> ingredientSlots,
+            AvailableIngredientPool pool,
+            List<BreakTableItemSource> ingredientSources,
             int index
     ) {
         if (index >= ingredients.size()) {
@@ -309,128 +373,55 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
 
         Ingredient ingredient = ingredients.get(index);
 
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            ItemStack stack = context.inputs().getItem(slot);
-
-            if (isFluidContainer(stack)) {
+        for (int i = 0; i < pool.sources().size(); i++) {
+            if (pool.counts().get(i) <= 0) {
                 continue;
             }
 
-            if (remainingCounts[slot] <= 0 || !ingredient.test(stack)) {
+            BreakTableItemSource source = pool.sources().get(i);
+            ItemStack stack = getStack(context, pool.linkedStorage(), source);
+
+            if (stack.isEmpty()) {
                 continue;
             }
 
-            remainingCounts[slot]--;
-            ingredientSlots.set(index, slot);
+            if (!ingredient.test(stack)) {
+                continue;
+            }
 
-            if (assignIngredient(context, ingredients, remainingCounts, ingredientSlots, index + 1)) {
+            pool.counts().set(i, pool.counts().get(i) - 1);
+            ingredientSources.set(index, source);
+
+            if (assignIngredient(context, ingredients, pool, ingredientSources, index + 1)) {
                 return true;
             }
 
-            remainingCounts[slot]++;
-            ingredientSlots.set(index, -1);
+            pool.counts().set(i, pool.counts().get(i) + 1);
+            ingredientSources.set(index, null);
         }
 
         return false;
     }
 
-    private Optional<List<BreakTableFluidSource>> findFluidSources(
+    private ItemStack getStack(
             BreakTableRecipeContext context,
-            List<FluidIngredient> fluidIngredients,
-            List<Integer> consumedItemSlots
+            Container linkedStorage,
+            BreakTableItemSource source
     ) {
-        if (fluidIngredients.isEmpty()) {
-            return Optional.of(List.of());
+        if (source.isCraftSlot()) {
+            return context.inputs().getItem(source.slot());
         }
 
-        List<BreakTableFluidSource> sources = new ArrayList<>();
-        List<ItemStack> simulatedInputs = copyInputStacks(context);
-
-        for (FluidIngredient fluidIngredient : fluidIngredients) {
-            Optional<BreakTableFluidSource> source = findAndSimulateFluidSource(
-                    context,
-                    fluidIngredient,
-                    consumedItemSlots,
-                    simulatedInputs
-            );
-
-            if (source.isEmpty()) {
-                return Optional.empty();
-            }
-
-            sources.add(source.get());
+        if (source.isStorageSlot() && linkedStorage != null) {
+            return linkedStorage.getItem(source.slot());
         }
 
-        return Optional.of(sources);
+        return ItemStack.EMPTY;
     }
 
-    private Optional<BreakTableFluidSource> findAndSimulateFluidSource(
-            BreakTableRecipeContext context,
-            FluidIngredient fluidIngredient,
-            List<Integer> consumedItemSlots,
-            List<ItemStack> simulatedInputs
-    ) {
-        int requiredAmount = fluidIngredient.getRequiredAmount();
-
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            if (consumedItemSlots.contains(slot)) {
-                continue;
-            }
-
-            ItemStack simulatedStack = simulatedInputs.get(slot);
-            if (simulatedStack.isEmpty()) {
-                continue;
-            }
-
-            IFluidHandlerItem handler = simulatedStack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
-            if (handler == null) {
-                continue;
-            }
-
-            for (int tank = 0; tank < handler.getTanks(); tank++) {
-                FluidStack stored = handler.getFluidInTank(tank).copy();
-
-                if (stored.isEmpty()) {
-                    continue;
-                }
-
-                if (stored.getAmount() < requiredAmount) {
-                    continue;
-                }
-
-                if (!fluidIngredient.test(stored)) {
-                    continue;
-                }
-
-                FluidStack requested = stored.copy();
-                requested.setAmount(requiredAmount);
-
-                FluidStack drained = handler.drain(requested, IFluidHandler.FluidAction.EXECUTE);
-                if (drained.getAmount() < requiredAmount) {
-                    continue;
-                }
-
-                simulatedInputs.set(slot, handler.getContainer());
-
-                FluidStack sourceFluid = drained.copy();
-                sourceFluid.setAmount(requiredAmount);
-                return Optional.of(new BreakTableFluidSource(slot, sourceFluid));
-            }
-        }
-
-        return Optional.empty();
-    }
-
-    private List<ItemStack> copyInputStacks(BreakTableRecipeContext context) {
-        List<ItemStack> stacks = new ArrayList<>();
-
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            ItemStack copy = context.inputs().getItem(slot).copy();
-            copy.setCount(1);
-            stacks.add(copy);
-        }
-
-        return stacks;
+    private boolean isUsableItemIngredient(Ingredient ingredient) {
+        return ingredient != null
+                && (!ingredient.isEmpty() || ingredient.getItems().length > 0);
     }
 
     private boolean isFluidContainer(ItemStack stack) {
@@ -455,5 +446,12 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
 
     private boolean isMechanicalMixer(BlockState state) {
         return MIXER_ID.equals(String.valueOf(ForgeRegistries.BLOCKS.getKey(state.getBlock())));
+    }
+
+    private record AvailableIngredientPool(
+            List<BreakTableItemSource> sources,
+            List<Integer> counts,
+            Container linkedStorage
+    ) {
     }
 }

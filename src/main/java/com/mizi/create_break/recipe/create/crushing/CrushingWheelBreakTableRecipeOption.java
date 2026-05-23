@@ -1,5 +1,6 @@
 package com.mizi.create_break.recipe.create.crushing;
 
+import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import net.minecraft.world.Container;
@@ -16,10 +17,11 @@ public class CrushingWheelBreakTableRecipeOption extends BreakTableRecipeOption 
     public CrushingWheelBreakTableRecipeOption(
             Recipe<?> recipe,
             ItemStack result,
-            List<Integer> consumedSlots,
+            List<BreakTableItemSource> consumedSources,
+            Container linkedStorage,
             List<ProcessingOutput> bonusOutputs
     ) {
-        super(recipe, result, consumedSlots);
+        super(recipe, result, consumedSources, linkedStorage);
         this.bonusOutputs = List.copyOf(bonusOutputs);
     }
 

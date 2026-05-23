@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.mixer;
 
 import com.mizi.create_break.recipe.BreakTableCraftCheckResult;
+import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
@@ -19,6 +20,23 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
     private final List<ProcessingOutput> bonusOutputs;
     private final List<FluidStack> fluidOutputs;
     private final List<BreakTableFluidSource> fluidSources;
+
+    public MixerBreakTableRecipeOption(
+            Recipe<?> recipe,
+            ItemStack result,
+            List<BreakTableItemSource> consumedSources,
+            Container linkedStorage,
+            List<ProcessingOutput> bonusOutputs,
+            List<FluidStack> fluidOutputs,
+            List<BreakTableFluidSource> fluidSources
+    ) {
+        super(recipe, result, consumedSources, linkedStorage);
+        this.bonusOutputs = List.copyOf(bonusOutputs);
+        this.fluidOutputs = fluidOutputs.stream()
+                .map(FluidStack::copy)
+                .toList();
+        this.fluidSources = List.copyOf(fluidSources);
+    }
 
     public MixerBreakTableRecipeOption(
             Recipe<?> recipe,
@@ -45,10 +63,8 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
-        for (BreakTableFluidSource source : this.fluidSources) {
-            if (!BreakTableFluidSources.canDrain(inputs, source)) {
-                return BreakTableCraftCheckResult.BLOCKED;
-            }
+        if (!BreakTableFluidSources.canDrainAll(inputs, this.fluidSources)) {
+            return BreakTableCraftCheckResult.BLOCKED;
         }
 
         if (!BreakTableFluidOutputs.canStore(fluidOutputs, this.fluidOutputs)) {

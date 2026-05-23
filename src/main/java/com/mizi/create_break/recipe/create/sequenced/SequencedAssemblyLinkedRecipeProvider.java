@@ -4,6 +4,7 @@ import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidInputMatcher;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
@@ -17,10 +18,6 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.capability.IFluidHandler;
-import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.lang.reflect.Method;
@@ -53,7 +50,11 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
             );
 
             Optional<List<BreakTableFluidSource>> craftOnlyFluidSources = craftOnlySources.isPresent()
-                    ? findFluidSources(context, requirements.get().fluidIngredients(), craftOnlySources.get())
+                    ? BreakTableFluidInputMatcher.find(
+                    context.inputs(),
+                    requirements.get().fluidIngredients(),
+                    craftOnlySources.get()
+            )
                     : Optional.empty();
 
             if (craftOnlySources.isPresent() && craftOnlyFluidSources.isPresent()) {
@@ -75,8 +76,8 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
                 continue;
             }
 
-            Optional<List<BreakTableFluidSource>> fluidSources = findFluidSources(
-                    context,
+            Optional<List<BreakTableFluidSource>> fluidSources = BreakTableFluidInputMatcher.find(
+                    context.inputs(),
                     requirements.get().fluidIngredients(),
                     sourcesWithStorage.get()
             );
@@ -262,115 +263,6 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
         }
 
         return false;
-    }
-
-    private Optional<List<BreakTableFluidSource>> findFluidSources(
-            BreakTableRecipeContext context,
-            List<FluidIngredient> fluidIngredients,
-            List<BreakTableItemSource> itemSources
-    ) {
-        if (fluidIngredients.isEmpty()) {
-            return Optional.of(List.of());
-        }
-
-        List<BreakTableFluidSource> sources = new ArrayList<>();
-        List<ItemStack> simulatedInputs = copyInputStacks(context);
-
-        for (FluidIngredient fluidIngredient : fluidIngredients) {
-            Optional<BreakTableFluidSource> source = findAndSimulateFluidSource(
-                    context,
-                    fluidIngredient,
-                    itemSources,
-                    simulatedInputs
-            );
-
-            if (source.isEmpty()) {
-                return Optional.empty();
-            }
-
-            sources.add(source.get());
-        }
-
-        return Optional.of(sources);
-    }
-
-    private Optional<BreakTableFluidSource> findAndSimulateFluidSource(
-            BreakTableRecipeContext context,
-            FluidIngredient fluidIngredient,
-            List<BreakTableItemSource> itemSources,
-            List<ItemStack> simulatedInputs
-    ) {
-        int requiredAmount = fluidIngredient.getRequiredAmount();
-
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            if (usesCraftSlot(itemSources, slot)) {
-                continue;
-            }
-
-            ItemStack simulatedStack = simulatedInputs.get(slot);
-            if (simulatedStack.isEmpty()) {
-                continue;
-            }
-
-            IFluidHandlerItem handler = simulatedStack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
-            if (handler == null) {
-                continue;
-            }
-
-            for (int tank = 0; tank < handler.getTanks(); tank++) {
-                FluidStack stored = handler.getFluidInTank(tank).copy();
-
-                if (stored.isEmpty()) {
-                    continue;
-                }
-
-                if (stored.getAmount() < requiredAmount) {
-                    continue;
-                }
-
-                if (!fluidIngredient.test(stored)) {
-                    continue;
-                }
-
-                FluidStack requested = stored.copy();
-                requested.setAmount(requiredAmount);
-
-                FluidStack drained = handler.drain(requested, IFluidHandler.FluidAction.EXECUTE);
-                if (drained.getAmount() < requiredAmount) {
-                    continue;
-                }
-
-                simulatedInputs.set(slot, handler.getContainer());
-
-                FluidStack sourceFluid = drained.copy();
-                sourceFluid.setAmount(requiredAmount);
-                return Optional.of(new BreakTableFluidSource(slot, sourceFluid));
-            }
-        }
-
-        return Optional.empty();
-    }
-
-    private boolean usesCraftSlot(List<BreakTableItemSource> sources, int slot) {
-        for (BreakTableItemSource source : sources) {
-            if (source.isCraftSlot() && source.slot() == slot) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private List<ItemStack> copyInputStacks(BreakTableRecipeContext context) {
-        List<ItemStack> stacks = new ArrayList<>();
-
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            ItemStack copy = context.inputs().getItem(slot).copy();
-            copy.setCount(1);
-            stacks.add(copy);
-        }
-
-        return stacks;
     }
 
     private ItemStack getStack(

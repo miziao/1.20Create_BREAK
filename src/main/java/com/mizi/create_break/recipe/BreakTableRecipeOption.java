@@ -74,6 +74,25 @@ public class BreakTableRecipeOption {
     }
 
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
+        Map<BreakTableItemSource, Integer> requiredCounts = new HashMap<>();
+
+        for (BreakTableItemSource source : this.consumedSources) {
+            requiredCounts.merge(source, 1, Integer::sum);
+        }
+
+        for (Map.Entry<BreakTableItemSource, Integer> entry : requiredCounts.entrySet()) {
+            Container container = getContainerForSource(entry.getKey(), inputs);
+
+            if (container == null) {
+                return BreakTableCraftCheckResult.BLOCKED;
+            }
+
+            ItemStack stack = container.getItem(entry.getKey().slot());
+            if (stack.isEmpty() || stack.getCount() < entry.getValue()) {
+                return BreakTableCraftCheckResult.BLOCKED;
+            }
+        }
+
         return BreakTableCraftCheckResult.READY;
     }
 

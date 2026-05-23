@@ -1,8 +1,11 @@
 package com.mizi.create_break.recipe.create.fan;
 
+import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
+import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe;
 import com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe.HauntingWrapper;
@@ -12,6 +15,7 @@ import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -29,7 +33,6 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Queue;
 import java.util.Set;
 
@@ -56,100 +59,192 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
             return;
         }
 
+        Container linkedStorage = BreakTableLinkedStorages
+                .findFirst(context.level(), context.tablePos())
+                .orElse(null);
+
         if (links.hasLava()) {
-            collectBulkBlastingRecipes(context, recipes);
+            collectBulkBlastingRecipes(context, recipes, linkedStorage);
         }
 
         if (links.hasWater()) {
-            collectSplashingRecipes(context, recipes);
+            collectSplashingRecipes(context, recipes, linkedStorage);
         }
 
         if (links.hasSmokingCatalyst()) {
-            collectSmokingRecipes(context, recipes);
+            collectSmokingRecipes(context, recipes, linkedStorage);
         }
 
         if (links.hasHauntingCatalyst()) {
-            collectHauntingRecipes(context, recipes);
+            collectHauntingRecipes(context, recipes, linkedStorage);
         }
     }
 
-    private void collectBulkBlastingRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            ItemStack stack = context.inputs().getItem(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
+    private void collectBulkBlastingRecipes(
+            BreakTableRecipeContext context,
+            List<BreakTableRecipeOption> recipes,
+            Container linkedStorage
+    ) {
+        forEachItemSource(context, linkedStorage, sourceMatch -> {
+            Optional<AbstractCookingRecipe> recipe = findCookingRecipe(
+                    context.level(),
+                    RecipeType.SMELTING,
+                    sourceMatch.stack()
+            );
 
-            Optional<AbstractCookingRecipe> recipe = findCookingRecipe(context.level(), RecipeType.SMELTING, stack);
             if (recipe.isEmpty()) {
-                recipe = findCookingRecipe(context.level(), RecipeType.BLASTING, stack);
+                recipe = findCookingRecipe(
+                        context.level(),
+                        RecipeType.BLASTING,
+                        sourceMatch.stack()
+                );
             }
 
             if (recipe.isEmpty()) {
-                continue;
+                return;
             }
 
-            ItemStack result = recipe.get().getResultItem(context.level().registryAccess()).copy();
-            if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                recipes.add(new BreakTableRecipeOption(recipe.get(), result, List.of(slot)));
+            ItemStack result = recipe.get()
+                    .getResultItem(context.level().registryAccess())
+                    .copy();
+
+            if (result.isEmpty() || !result.isItemEnabled(context.level().enabledFeatures())) {
+                return;
             }
-        }
+
+            recipes.add(new BreakTableRecipeOption(
+                    recipe.get(),
+                    result,
+                    List.of(sourceMatch.source()),
+                    sourceMatch.linkedStorage()
+            ));
+        });
     }
 
-    private void collectSmokingRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            ItemStack stack = context.inputs().getItem(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
+    private void collectSmokingRecipes(
+            BreakTableRecipeContext context,
+            List<BreakTableRecipeOption> recipes,
+            Container linkedStorage
+    ) {
+        forEachItemSource(context, linkedStorage, sourceMatch -> {
+            Optional<AbstractCookingRecipe> recipe = findCookingRecipe(
+                    context.level(),
+                    RecipeType.SMOKING,
+                    sourceMatch.stack()
+            );
 
-            Optional<AbstractCookingRecipe> recipe = findCookingRecipe(context.level(), RecipeType.SMOKING, stack);
             if (recipe.isEmpty()) {
-                continue;
+                return;
             }
 
-            ItemStack result = recipe.get().getResultItem(context.level().registryAccess()).copy();
-            if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                recipes.add(new BreakTableRecipeOption(recipe.get(), result, List.of(slot)));
+            ItemStack result = recipe.get()
+                    .getResultItem(context.level().registryAccess())
+                    .copy();
+
+            if (result.isEmpty() || !result.isItemEnabled(context.level().enabledFeatures())) {
+                return;
             }
-        }
+
+            recipes.add(new BreakTableRecipeOption(
+                    recipe.get(),
+                    result,
+                    List.of(sourceMatch.source()),
+                    sourceMatch.linkedStorage()
+            ));
+        });
     }
 
-    private void collectSplashingRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
+    private void collectSplashingRecipes(
+            BreakTableRecipeContext context,
+            List<BreakTableRecipeOption> recipes,
+            Container linkedStorage
+    ) {
         for (SplashingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(splashingRecipeType())) {
-            OptionalInt inputSlot = findSplashingInputSlot(context, recipe);
-            if (inputSlot.isEmpty()) {
+            Optional<SourceMatch> sourceMatch = findSplashingInputSource(context, linkedStorage, recipe);
+
+            if (sourceMatch.isEmpty()) {
                 continue;
             }
 
             ItemStack result = primaryResult(recipe.getRollableResults());
-            if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                recipes.add(new FanProcessingBreakTableRecipeOption(
-                        recipe,
-                        result,
-                        List.of(inputSlot.getAsInt()),
-                        bonusOutputs(recipe.getRollableResults())
-                ));
+
+            if (result.isEmpty() || !result.isItemEnabled(context.level().enabledFeatures())) {
+                continue;
             }
+
+            recipes.add(new FanProcessingBreakTableRecipeOption(
+                    recipe,
+                    result,
+                    List.of(sourceMatch.get().source()),
+                    sourceMatch.get().linkedStorage(),
+                    bonusOutputs(recipe.getRollableResults())
+            ));
         }
     }
 
-    private void collectHauntingRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
+    private void collectHauntingRecipes(
+            BreakTableRecipeContext context,
+            List<BreakTableRecipeOption> recipes,
+            Container linkedStorage
+    ) {
         for (HauntingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(hauntingRecipeType())) {
-            OptionalInt inputSlot = findHauntingInputSlot(context, recipe);
-            if (inputSlot.isEmpty()) {
+            Optional<SourceMatch> sourceMatch = findHauntingInputSource(context, linkedStorage, recipe);
+
+            if (sourceMatch.isEmpty()) {
                 continue;
             }
 
             ItemStack result = primaryResult(recipe.getRollableResults());
-            if (!result.isEmpty() && result.isItemEnabled(context.level().enabledFeatures())) {
-                recipes.add(new FanProcessingBreakTableRecipeOption(
-                        recipe,
-                        result,
-                        List.of(inputSlot.getAsInt()),
-                        bonusOutputs(recipe.getRollableResults())
-                ));
+
+            if (result.isEmpty() || !result.isItemEnabled(context.level().enabledFeatures())) {
+                continue;
             }
+
+            recipes.add(new FanProcessingBreakTableRecipeOption(
+                    recipe,
+                    result,
+                    List.of(sourceMatch.get().source()),
+                    sourceMatch.get().linkedStorage(),
+                    bonusOutputs(recipe.getRollableResults())
+            ));
+        }
+    }
+
+    private void forEachItemSource(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            SourceConsumer consumer
+    ) {
+        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
+            ItemStack stack = context.inputs().getItem(slot);
+
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            consumer.accept(new SourceMatch(
+                    BreakTableItemSource.craft(slot),
+                    null,
+                    stack
+            ));
+        }
+
+        if (linkedStorage == null) {
+            return;
+        }
+
+        for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+            ItemStack stack = linkedStorage.getItem(slot);
+
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            consumer.accept(new SourceMatch(
+                    BreakTableItemSource.storage(slot),
+                    linkedStorage,
+                    stack
+            ));
         }
     }
 
@@ -170,6 +265,7 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
             ItemStack stack
     ) {
         Optional recipe = level.getRecipeManager().getRecipeFor((RecipeType) type, singleInput(stack), level);
+
         if (recipe.isEmpty()) {
             return Optional.empty();
         }
@@ -186,28 +282,93 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
         return Optional.of(cookingRecipe);
     }
 
-    private OptionalInt findSplashingInputSlot(BreakTableRecipeContext context, SplashingRecipe recipe) {
+    private Optional<SourceMatch> findSplashingInputSource(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            SplashingRecipe recipe
+    ) {
         for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
             ItemStack stack = context.inputs().getItem(slot);
 
-            if (!stack.isEmpty() && recipe.matches(splashingInput(stack), context.level())) {
-                return OptionalInt.of(slot);
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            if (recipe.matches(splashingInput(stack), context.level())) {
+                return Optional.of(new SourceMatch(
+                        BreakTableItemSource.craft(slot),
+                        null,
+                        stack
+                ));
             }
         }
 
-        return OptionalInt.empty();
+        if (linkedStorage != null) {
+            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+                ItemStack stack = linkedStorage.getItem(slot);
+
+                if (!canUseStack(stack)) {
+                    continue;
+                }
+
+                if (recipe.matches(splashingInput(stack), context.level())) {
+                    return Optional.of(new SourceMatch(
+                            BreakTableItemSource.storage(slot),
+                            linkedStorage,
+                            stack
+                    ));
+                }
+            }
+        }
+
+        return Optional.empty();
     }
 
-    private OptionalInt findHauntingInputSlot(BreakTableRecipeContext context, HauntingRecipe recipe) {
+    private Optional<SourceMatch> findHauntingInputSource(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            HauntingRecipe recipe
+    ) {
         for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
             ItemStack stack = context.inputs().getItem(slot);
 
-            if (!stack.isEmpty() && recipe.matches(hauntingInput(stack), context.level())) {
-                return OptionalInt.of(slot);
+            if (!canUseStack(stack)) {
+                continue;
+            }
+
+            if (recipe.matches(hauntingInput(stack), context.level())) {
+                return Optional.of(new SourceMatch(
+                        BreakTableItemSource.craft(slot),
+                        null,
+                        stack
+                ));
             }
         }
 
-        return OptionalInt.empty();
+        if (linkedStorage != null) {
+            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
+                ItemStack stack = linkedStorage.getItem(slot);
+
+                if (!canUseStack(stack)) {
+                    continue;
+                }
+
+                if (recipe.matches(hauntingInput(stack), context.level())) {
+                    return Optional.of(new SourceMatch(
+                            BreakTableItemSource.storage(slot),
+                            linkedStorage,
+                            stack
+                    ));
+                }
+            }
+        }
+
+        return Optional.empty();
+    }
+
+    private boolean canUseStack(ItemStack stack) {
+        return !stack.isEmpty()
+                && !BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
     }
 
     private RecipeWrapper singleInput(ItemStack stack) {
@@ -287,6 +448,12 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
                 if (firstFanPos == null || compareBlockPos(pos, firstFanPos) < 0) {
                     firstFanPos = pos;
                 }
+
+                FanCatalystState adjacentCatalysts = scanAdjacentFanCatalysts(context.level(), pos);
+                hasWater |= adjacentCatalysts.hasWater();
+                hasLava |= adjacentCatalysts.hasLava();
+                hasSmokingCatalyst |= adjacentCatalysts.hasSmokingCatalyst();
+                hasHauntingCatalyst |= adjacentCatalysts.hasHauntingCatalyst();
             }
 
             if (isFullWaterSource(context.level(), pos)) {
@@ -307,6 +474,7 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
 
             for (Direction direction : Direction.values()) {
                 BlockPos next = pos.relative(direction);
+
                 if (!visited.contains(next)) {
                     queue.add(next);
                 }
@@ -330,6 +498,30 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
                 || isHauntingCatalyst(state);
     }
 
+    private FanCatalystState scanAdjacentFanCatalysts(Level level, BlockPos fanPos) {
+        boolean hasWater = false;
+        boolean hasLava = false;
+        boolean hasSmokingCatalyst = false;
+        boolean hasHauntingCatalyst = false;
+
+        for (Direction direction : Direction.values()) {
+            BlockPos adjacentPos = fanPos.relative(direction);
+            BlockState adjacentState = level.getBlockState(adjacentPos);
+
+            hasWater |= isFullWaterSource(level, adjacentPos);
+            hasLava |= isFullLavaSource(level, adjacentPos);
+            hasSmokingCatalyst |= isSmokingCatalyst(adjacentState);
+            hasHauntingCatalyst |= isHauntingCatalyst(adjacentState);
+        }
+
+        return new FanCatalystState(
+                hasWater,
+                hasLava,
+                hasSmokingCatalyst,
+                hasHauntingCatalyst
+        );
+    }
+
     private boolean isFan(BlockState state) {
         return FAN_ID.equals(String.valueOf(ForgeRegistries.BLOCKS.getKey(state.getBlock())));
     }
@@ -338,16 +530,14 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
         FluidState fluidState = level.getFluidState(pos);
 
         return fluidState.is(FluidTags.WATER)
-                && fluidState.isSource()
-                && level.getBlockState(pos).is(Blocks.WATER);
+                && fluidState.isSource();
     }
 
     private boolean isFullLavaSource(Level level, BlockPos pos) {
         FluidState fluidState = level.getFluidState(pos);
 
         return fluidState.is(FluidTags.LAVA)
-                && fluidState.isSource()
-                && level.getBlockState(pos).is(Blocks.LAVA);
+                && fluidState.isSource();
     }
 
     private boolean isSmokingCatalyst(BlockState state) {
@@ -378,8 +568,28 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
         return Integer.compare(first.getZ(), second.getZ());
     }
 
+    @FunctionalInterface
+    private interface SourceConsumer {
+        void accept(SourceMatch sourceMatch);
+    }
+
+    private record SourceMatch(
+            BreakTableItemSource source,
+            Container linkedStorage,
+            ItemStack stack
+    ) {
+    }
+
     private record FanLinkState(
             BlockPos firstFanPos,
+            boolean hasWater,
+            boolean hasLava,
+            boolean hasSmokingCatalyst,
+            boolean hasHauntingCatalyst
+    ) {
+    }
+
+    private record FanCatalystState(
             boolean hasWater,
             boolean hasLava,
             boolean hasSmokingCatalyst,

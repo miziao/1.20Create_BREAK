@@ -36,7 +36,7 @@ public class DeployerBreakTableRecipeOption extends BreakTableRecipeOption {
             return false;
         }
 
-        damageTool(player, inputs);
+        damageTool(inputs);
 
         for (ProcessingOutput output : this.bonusOutputs) {
             ItemStack rolled = output.rollOutput();
@@ -55,7 +55,7 @@ public class DeployerBreakTableRecipeOption extends BreakTableRecipeOption {
         return true;
     }
 
-    private void damageTool(Player player, CraftingContainer inputs) {
+    private void damageTool(CraftingContainer inputs) {
         if (this.toolSource == null) {
             return;
         }
