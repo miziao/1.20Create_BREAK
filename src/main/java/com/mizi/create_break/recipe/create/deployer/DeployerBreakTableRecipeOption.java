@@ -37,7 +37,32 @@ public class DeployerBreakTableRecipeOption extends BreakTableRecipeOption {
         }
 
         damageTool(inputs);
+        return true;
+    }
 
+    @Override
+    public boolean craftQuickStep(Player player, CraftingContainer inputs, ItemStack craftedStack) {
+        if (!super.craftQuickStep(player, inputs, craftedStack)) {
+            return false;
+        }
+
+        damageTool(inputs);
+        return true;
+    }
+
+    @Override
+    public boolean supportsBulkQuickCraft(CraftingContainer inputs) {
+        return false;
+    }
+
+    @Override
+    public void onCrafted(Player player, int craftedCount) {
+        for (int i = 0; i < craftedCount; i++) {
+            rollBonusOutputs(player);
+        }
+    }
+
+    private void rollBonusOutputs(Player player) {
         for (ProcessingOutput output : this.bonusOutputs) {
             ItemStack rolled = output.rollOutput();
 
@@ -51,8 +76,6 @@ public class DeployerBreakTableRecipeOption extends BreakTableRecipeOption {
 
             giveOrDrop(player, rolled);
         }
-
-        return true;
     }
 
     private void damageTool(CraftingContainer inputs) {

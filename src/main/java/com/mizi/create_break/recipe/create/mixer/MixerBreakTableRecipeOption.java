@@ -62,6 +62,16 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
     }
 
     @Override
+    public List<BreakTableFluidSource> fluidInputSources() {
+        return this.fluidSources;
+    }
+
+    @Override
+    public boolean supportsBulkQuickCraft(CraftingContainer inputs) {
+        return false;
+    }
+
+    @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
         if (!BreakTableFluidSources.canDrainAll(inputs, this.fluidSources)) {
             return BreakTableCraftCheckResult.BLOCKED;
@@ -76,21 +86,38 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
-        if (this.canCraft(player, inputs, fluidOutputs) != BreakTableCraftCheckResult.READY) {
-            return false;
-        }
-
         if (!super.craft(player, inputs, fluidOutputs, craftedStack)) {
             return false;
         }
 
-        for (BreakTableFluidSource source : this.fluidSources) {
-            if (!BreakTableFluidSources.drain(inputs, source)) {
-                return false;
-            }
+        if (!BreakTableFluidSources.drainAll(inputs, this.fluidSources)) {
+            return false;
         }
 
         if (!BreakTableFluidOutputs.fill(fluidOutputs, this.fluidOutputs)) {
+            return false;
+        }
+
+        for (ProcessingOutput output : this.bonusOutputs) {
+            ItemStack rolled = output.rollOutput();
+
+            if (rolled.isEmpty()) {
+                continue;
+            }
+
+            if (!rolled.isItemEnabled(player.level().enabledFeatures())) {
+                continue;
+            }
+
+            giveOrDrop(player, rolled);
+        }
+
+        return true;
+    }
+
+    @Override
+    public boolean craftQuickStep(Player player, CraftingContainer inputs, ItemStack craftedStack) {
+        if (!super.craftQuickStep(player, inputs, craftedStack)) {
             return false;
         }
 

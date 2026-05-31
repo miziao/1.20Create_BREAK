@@ -30,10 +30,10 @@ public class MechanicalSawLinkedRecipeProvider implements BreakTableLinkedRecipe
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
         for (CuttingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(cuttingRecipeType())) {
-            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage.orElse(null), recipe);
+            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);
 
             if (sourceMatch.isEmpty()) {
                 continue;

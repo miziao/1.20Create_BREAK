@@ -35,7 +35,7 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
         for (SequencedAssemblyRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(sequencedAssemblyRecipeType())) {
             Optional<SequencedAssemblyRequirements> requirements = collectRequirements(recipe);
@@ -62,14 +62,14 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
                 continue;
             }
 
-            if (linkedStorage.isEmpty()) {
+            if (linkedStorage == null) {
                 continue;
             }
 
             Optional<List<BreakTableItemSource>> sourcesWithStorage = findItemSources(
                     context,
                     requirements.get().itemIngredients(),
-                    linkedStorage.get()
+                    linkedStorage
             );
 
             if (sourcesWithStorage.isEmpty()) {
@@ -86,7 +86,7 @@ public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRe
                 continue;
             }
 
-            addRecipeOption(context, recipes, recipe, sourcesWithStorage.get(), linkedStorage.get(), fluidSources.get());
+            addRecipeOption(context, recipes, recipe, sourcesWithStorage.get(), linkedStorage, fluidSources.get());
         }
     }
 

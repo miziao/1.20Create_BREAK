@@ -91,8 +91,12 @@ dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     implementation fg.deobf("curse.maven:jei-238222:6075247")
-
-    implementation fg.deobf("curse.maven:create-328085:7178761")
+    compileOnly fg.deobf("curse.maven:farmers-delight-398521:8083474")
+    runtimeOnly fg.deobf("curse.maven:farmers-delight-398521:8083474")
+    compileOnly fg.deobf("curse.maven:create-328085:7178761")
+    runtimeOnly fg.deobf("curse.maven:create-328085:7178761")
+    compileOnly fg.deobf("curse.maven:createaddition-439890:7208610")
+    runtimeOnly fg.deobf("curse.maven:createaddition-439890:7208610")
     implementation fg.deobf("curse.maven:polymorph-388800:6450982")
 
     compileOnly 'org.projectlombok:lombok:1.18.36'

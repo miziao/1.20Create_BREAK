@@ -5,7 +5,6 @@ import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
@@ -26,11 +25,13 @@ public class MechanicalSawBreakTableRecipeOption extends BreakTableRecipeOption 
     }
 
     @Override
-    public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
-        if (!super.craft(player, inputs, fluidOutputs, craftedStack)) {
-            return false;
+    public void onCrafted(Player player, int craftedCount) {
+        for (int i = 0; i < craftedCount; i++) {
+            rollBonusOutputs(player);
         }
+    }
 
+    private void rollBonusOutputs(Player player) {
         for (ProcessingOutput output : this.bonusOutputs) {
             ItemStack rolled = output.rollOutput();
 
@@ -44,7 +45,5 @@ public class MechanicalSawBreakTableRecipeOption extends BreakTableRecipeOption 
 
             giveOrDrop(player, rolled);
         }
-
-        return true;
     }
 }

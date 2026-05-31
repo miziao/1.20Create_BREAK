@@ -7,6 +7,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.fluids.FluidStack;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 
 import java.util.HashMap;
 import java.util.List;
@@ -65,6 +66,10 @@ public class BreakTableRecipeOption {
         return List.of();
     }
 
+    public List<BreakTableFluidSource> fluidInputSources() {
+        return List.of();
+    }
+
     public boolean hasFluidOutput() {
         return this.fluidOutputs().stream().anyMatch(fluid -> !fluid.isEmpty());
     }
@@ -74,6 +79,14 @@ public class BreakTableRecipeOption {
     }
 
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
+        return canCraftInputs(inputs);
+    }
+
+    public BreakTableCraftCheckResult canCraftInputsOnly(CraftingContainer inputs) {
+        return canCraftInputs(inputs);
+    }
+
+    protected BreakTableCraftCheckResult canCraftInputs(CraftingContainer inputs) {
         Map<BreakTableItemSource, Integer> requiredCounts = new HashMap<>();
 
         for (BreakTableItemSource source : this.consumedSources) {
@@ -97,19 +110,144 @@ public class BreakTableRecipeOption {
     }
 
     public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
-        if (this.canCraft(player, inputs, fluidOutputs) != BreakTableCraftCheckResult.READY) {
+        if (this.canCraftInputs(inputs) != BreakTableCraftCheckResult.READY) {
+            return false;
+        }
+
+        boolean crafted = craftItems(player, inputs, craftedStack);
+
+        if (crafted) {
+            onCrafted(player, 1);
+        }
+
+        return crafted;
+    }
+
+    public boolean craftQuickStep(Player player, CraftingContainer inputs, ItemStack craftedStack) {
+        if (this.canCraftInputs(inputs) != BreakTableCraftCheckResult.READY) {
+            return false;
+        }
+
+        return craftItems(player, inputs, craftedStack);
+    }
+
+    public boolean supportsBulkQuickCraft(CraftingContainer inputs) {
+        ItemStack result = this.result();
+
+        if (result.isEmpty()
+                || result.getMaxStackSize() <= 1
+                || this.hasFluidOutput()
+                || !this.fluidInputSources().isEmpty()) {
+            return false;
+        }
+
+        if (hasSourceRemainders(inputs)) {
+            return false;
+        }
+
+        List<ItemStack> remainingItems = getRemainingItems(inputs);
+        for (BreakTableItemSource source : this.consumedSources) {
+            if (source.isCraftSlot()
+                    && source.slot() >= 0
+                    && source.slot() < remainingItems.size()
+                    && !remainingItems.get(source.slot()).isEmpty()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private boolean hasSourceRemainders(CraftingContainer inputs) {
+        for (BreakTableItemSource source : this.consumedSources) {
+            Container container = getContainerForSource(source, inputs);
+
+            if (container == null) {
+                return true;
+            }
+
+            ItemStack stack = container.getItem(source.slot());
+            if (!stack.isEmpty() && stack.hasCraftingRemainingItem()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public int getMaxBulkCrafts(CraftingContainer inputs, int limit) {
+        if (limit <= 0) {
+            return 0;
+        }
+
+        Map<BreakTableItemSource, Integer> consumeCounts = getConsumeCounts();
+        int maxCrafts = limit;
+
+        for (Map.Entry<BreakTableItemSource, Integer> entry : consumeCounts.entrySet()) {
+            Container container = getContainerForSource(entry.getKey(), inputs);
+
+            if (container == null) {
+                return 0;
+            }
+
+            ItemStack stack = container.getItem(entry.getKey().slot());
+            if (stack.isEmpty()) {
+                return 0;
+            }
+
+            maxCrafts = Math.min(maxCrafts, stack.getCount() / entry.getValue());
+        }
+
+        return maxCrafts;
+    }
+
+    public boolean craftBulk(Player player, CraftingContainer inputs, ItemStack craftedStack, int craftedCount) {
+        if (craftedCount <= 0 || !supportsBulkQuickCraft(inputs)) {
+            return false;
+        }
+
+        if (getMaxBulkCrafts(inputs, craftedCount) < craftedCount) {
             return false;
         }
 
         craftedStack.onCraftedBy(player.level(), player, craftedStack.getCount());
         player.awardRecipes(List.of(this.recipe));
 
+        Map<BreakTableItemSource, Integer> consumeCounts = getConsumeCounts();
+        for (Map.Entry<BreakTableItemSource, Integer> entry : consumeCounts.entrySet()) {
+            BreakTableItemSource source = entry.getKey();
+            Container container = getContainerForSource(source, inputs);
+
+            if (container == null) {
+                return false;
+            }
+
+            ItemStack input = container.getItem(source.slot());
+            int amount = entry.getValue() * craftedCount;
+
+            if (input.isEmpty() || input.getCount() < amount) {
+                return false;
+            }
+
+            input.shrink(amount);
+
+            if (input.isEmpty()) {
+                container.setItem(source.slot(), ItemStack.EMPTY);
+            }
+
+            container.setChanged();
+        }
+
+        return true;
+    }
+
+    protected boolean craftItems(Player player, CraftingContainer inputs, ItemStack craftedStack) {
+        craftedStack.onCraftedBy(player.level(), player, craftedStack.getCount());
+        player.awardRecipes(List.of(this.recipe));
+
         List<ItemStack> remainingItems = getRemainingItems(inputs);
 
-        Map<BreakTableItemSource, Integer> consumeCounts = new HashMap<>();
-        for (BreakTableItemSource source : this.consumedSources) {
-            consumeCounts.merge(source, 1, Integer::sum);
-        }
+        Map<BreakTableItemSource, Integer> consumeCounts = getConsumeCounts();
 
         for (Map.Entry<BreakTableItemSource, Integer> entry : consumeCounts.entrySet()) {
             BreakTableItemSource source = entry.getKey();
@@ -147,7 +285,7 @@ public class BreakTableRecipeOption {
         return true;
     }
 
-    private Container getContainerForSource(BreakTableItemSource source, CraftingContainer inputs) {
+    protected Container getContainerForSource(BreakTableItemSource source, CraftingContainer inputs) {
         if (source.isCraftSlot()) {
             return inputs;
         }
@@ -159,8 +297,21 @@ public class BreakTableRecipeOption {
         return null;
     }
 
+    public void onCrafted(Player player, int craftedCount) {
+    }
+
+    protected Map<BreakTableItemSource, Integer> getConsumeCounts() {
+        Map<BreakTableItemSource, Integer> consumeCounts = new HashMap<>();
+
+        for (BreakTableItemSource source : this.consumedSources) {
+            consumeCounts.merge(source, 1, Integer::sum);
+        }
+
+        return consumeCounts;
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private List<ItemStack> getRemainingItems(CraftingContainer inputs) {
+    protected List<ItemStack> getRemainingItems(CraftingContainer inputs) {
         return ((Recipe) this.recipe).getRemainingItems(inputs);
     }
 

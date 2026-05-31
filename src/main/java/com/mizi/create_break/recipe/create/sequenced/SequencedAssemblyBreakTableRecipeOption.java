@@ -33,6 +33,11 @@ public class SequencedAssemblyBreakTableRecipeOption extends BreakTableRecipeOpt
     }
 
     @Override
+    public List<BreakTableFluidSource> fluidInputSources() {
+        return this.fluidSources;
+    }
+
+    @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
         BreakTableCraftCheckResult baseCheck = super.canCraft(player, inputs, fluidOutputs);
         if (!baseCheck.canCraft()) {
@@ -45,19 +50,40 @@ public class SequencedAssemblyBreakTableRecipeOption extends BreakTableRecipeOpt
     }
 
     @Override
-    public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
-        if (this.canCraft(player, inputs, fluidOutputs) != BreakTableCraftCheckResult.READY) {
-            return false;
-        }
+    public boolean supportsBulkQuickCraft(CraftingContainer inputs) {
+        return false;
+    }
 
+    @Override
+    public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
         if (!super.craft(player, inputs, fluidOutputs, craftedStack)) {
             return false;
         }
 
-        for (BreakTableFluidSource source : this.fluidSources) {
-            if (!BreakTableFluidSources.drain(inputs, source)) {
-                return false;
-            }
+        if (!BreakTableFluidSources.drainAll(inputs, this.fluidSources)) {
+            return false;
+        }
+
+        ItemStack rolledResult = rollResult(player.level().random);
+
+        if (rolledResult.isEmpty()) {
+            craftedStack.setCount(0);
+            return true;
+        }
+
+        if (!ItemStack.isSameItemSameTags(rolledResult, this.result())
+                || rolledResult.getCount() != this.result().getCount()) {
+            craftedStack.setCount(0);
+            giveOrDrop(player, rolledResult);
+        }
+
+        return true;
+    }
+
+    @Override
+    public boolean craftQuickStep(Player player, CraftingContainer inputs, ItemStack craftedStack) {
+        if (!super.craftQuickStep(player, inputs, craftedStack)) {
+            return false;
         }
 
         ItemStack rolledResult = rollResult(player.level().random);

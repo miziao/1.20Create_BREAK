@@ -43,11 +43,11 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
         Set<String> addedRecipeIds = new HashSet<>();
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
-        collectMixingRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
-        collectAutoBrewingRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
-        collectAutoShapelessRecipes(context, recipes, addedRecipeIds, linkedStorage.orElse(null));
+        collectMixingRecipes(context, recipes, addedRecipeIds, linkedStorage);
+        collectAutoBrewingRecipes(context, recipes, addedRecipeIds, linkedStorage);
+        collectAutoShapelessRecipes(context, recipes, addedRecipeIds, linkedStorage);
     }
 
     private void collectMixingRecipes(

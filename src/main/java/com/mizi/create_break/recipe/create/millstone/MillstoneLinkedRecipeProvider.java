@@ -31,9 +31,7 @@ public class MillstoneLinkedRecipeProvider implements BreakTableLinkedRecipeProv
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Container linkedStorage = BreakTableLinkedStorages
-                .findFirst(context.level(), context.tablePos())
-                .orElse(null);
+        Container linkedStorage = context.linkedStorage();
 
         for (MillingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(millingRecipeType())) {
             Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);

@@ -30,10 +30,10 @@ public class MechanicalPressLinkedRecipeProvider implements BreakTableLinkedReci
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
         for (PressingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(pressingRecipeType())) {
-            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage.orElse(null), recipe);
+            Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);
 
             if (sourceMatch.isEmpty()) {
                 continue;

@@ -20,9 +20,7 @@ public class FurnaceLinkedRecipeProvider implements BreakTableLinkedRecipeProvid
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Container linkedStorage = BreakTableLinkedStorages
-                .findFirst(context.level(), context.tablePos())
-                .orElse(null);
+        Container linkedStorage = context.linkedStorage();
 
         for (SmeltingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(RecipeType.SMELTING)) {
             Optional<SourceMatch> sourceMatch = findInputSource(context, linkedStorage, recipe);
@@ -42,7 +40,7 @@ public class FurnaceLinkedRecipeProvider implements BreakTableLinkedRecipeProvid
                 continue;
             }
 
-            recipes.add(new BreakTableRecipeOption(
+            recipes.add(new FurnaceBreakTableRecipeOption(
                     recipe,
                     result,
                     List.of(sourceMatch.get().source()),

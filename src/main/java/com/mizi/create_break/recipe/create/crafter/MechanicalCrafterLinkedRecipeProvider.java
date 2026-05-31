@@ -29,7 +29,7 @@ public class MechanicalCrafterLinkedRecipeProvider implements BreakTableLinkedRe
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
         for (MechanicalCraftingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(mechanicalCraftingRecipeType())) {
             List<Ingredient> ingredients = requiredIngredients(recipe);
@@ -49,18 +49,18 @@ public class MechanicalCrafterLinkedRecipeProvider implements BreakTableLinkedRe
                 continue;
             }
 
-            if (linkedStorage.isEmpty()) {
+            if (linkedStorage == null) {
                 continue;
             }
 
             Optional<List<BreakTableItemSource>> sourcesWithStorage = findSources(
                     context,
                     ingredients,
-                    linkedStorage.get()
+                    linkedStorage
             );
 
             sourcesWithStorage.ifPresent(sources ->
-                    addRecipeOption(context, recipes, recipe, sources, linkedStorage.get())
+                    addRecipeOption(context, recipes, recipe, sources, linkedStorage)
             );
         }
     }

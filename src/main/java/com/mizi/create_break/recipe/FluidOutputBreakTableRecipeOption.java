@@ -47,10 +47,6 @@ public class FluidOutputBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public boolean craft(Player player, CraftingContainer inputs, Container fluidOutputs, ItemStack craftedStack) {
-        if (this.canCraft(player, inputs, fluidOutputs) != BreakTableCraftCheckResult.READY) {
-            return false;
-        }
-
         if (!super.craft(player, inputs, fluidOutputs, craftedStack)) {
             return false;
         }

@@ -4,7 +4,6 @@ import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.simibubi.create.foundation.fluid.FluidIngredient;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
@@ -57,8 +56,7 @@ public final class BreakTableFluidInputMatcher {
                 continue;
             }
 
-            IFluidHandlerItem handler = stack
-                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+            IFluidHandlerItem handler = BreakTableFluidHandlers.getItemFluidHandler(stack)
                     .orElse(null);
 
             if (handler == null) {

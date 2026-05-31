@@ -33,7 +33,7 @@ public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedReci
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
         for (CompactingRecipe recipe : context.level().getRecipeManager().getAllRecipesFor(compactingRecipeType())) {
             Optional<List<BreakTableItemSource>> craftOnlyItemSources = findItemSources(
@@ -62,14 +62,14 @@ public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedReci
                 continue;
             }
 
-            if (linkedStorage.isEmpty()) {
+            if (linkedStorage == null) {
                 continue;
             }
 
             Optional<List<BreakTableItemSource>> itemSourcesWithStorage = findItemSources(
                     context,
                     recipe.getIngredients(),
-                    linkedStorage.get()
+                    linkedStorage
             );
 
             if (itemSourcesWithStorage.isEmpty()) {
@@ -91,7 +91,7 @@ public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedReci
                     recipes,
                     recipe,
                     itemSourcesWithStorage.get(),
-                    linkedStorage.get(),
+                    linkedStorage,
                     fluidSources.get()
             );
         }

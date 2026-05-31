@@ -2,18 +2,22 @@ package com.mizi.create_break.recipe.fluid;
 
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 
 public final class BreakTableFluidSources {
     private BreakTableFluidSources() {
+    }
+
+    public static Simulation simulate(CraftingContainer inputs) {
+        return new Simulation(createSimulatedTanks(inputs));
     }
 
     public static Optional<BreakTableFluidSource> find(
@@ -32,8 +36,7 @@ public final class BreakTableFluidSources {
                 continue;
             }
 
-            IFluidHandlerItem fluidHandler = tankStack
-                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+            IFluidHandlerItem fluidHandler = BreakTableFluidHandlers.getItemFluidHandler(tankStack)
                     .orElse(null);
 
             if (fluidHandler == null) {
@@ -68,23 +71,7 @@ public final class BreakTableFluidSources {
     }
 
     public static boolean canDrainAll(CraftingContainer inputs, List<BreakTableFluidSource> sources) {
-        List<SimulatedFluidTank> simulatedTanks = createSimulatedTanks(inputs);
-
-        for (BreakTableFluidSource source : sources) {
-            FluidStack requested = source.fluid().copy();
-
-            if (requested.isEmpty()) {
-                continue;
-            }
-
-            boolean drained = drainFromSimulatedTanks(simulatedTanks, source.slot(), requested);
-
-            if (!drained) {
-                return false;
-            }
-        }
-
-        return true;
+        return simulate(inputs).canDrainAll(sources);
     }
 
     private static List<SimulatedFluidTank> createSimulatedTanks(CraftingContainer inputs) {
@@ -97,8 +84,7 @@ public final class BreakTableFluidSources {
                 continue;
             }
 
-            IFluidHandlerItem fluidHandler = tankStack
-                    .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+            IFluidHandlerItem fluidHandler = BreakTableFluidHandlers.getItemFluidHandler(tankStack)
                     .orElse(null);
 
             if (fluidHandler == null) {
@@ -137,7 +123,7 @@ public final class BreakTableFluidSources {
                 continue;
             }
 
-            if (!available.isFluidEqual(requested)) {
+            if (!matchesFluid(available, requested)) {
                 continue;
             }
 
@@ -160,8 +146,7 @@ public final class BreakTableFluidSources {
             return false;
         }
 
-        IFluidHandlerItem fluidHandler = tankStack
-                .getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+        IFluidHandlerItem fluidHandler = BreakTableFluidHandlers.getItemFluidHandler(tankStack)
                 .orElse(null);
 
         if (fluidHandler == null) {
@@ -169,20 +154,87 @@ public final class BreakTableFluidSources {
         }
 
         FluidStack requested = source.fluid().copy();
-
         FluidStack simulated = fluidHandler.drain(requested, IFluidHandler.FluidAction.SIMULATE);
-        if (simulated.getAmount() < requested.getAmount()) {
+        if (simulated.getAmount() < requested.getAmount() || !matchesFluid(simulated, requested)) {
             return false;
         }
 
         FluidStack drained = fluidHandler.drain(requested, IFluidHandler.FluidAction.EXECUTE);
-        if (drained.getAmount() < requested.getAmount()) {
+        if (drained.getAmount() < requested.getAmount() || !matchesFluid(drained, requested)) {
             return false;
         }
 
         inputs.setItem(source.slot(), fluidHandler.getContainer());
         inputs.setChanged();
         return true;
+    }
+
+    public static boolean drainAll(CraftingContainer inputs, List<BreakTableFluidSource> sources) {
+        for (BreakTableFluidSource source : sources) {
+            if (!drain(inputs, source)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static boolean matchesFluid(FluidStack actual, FluidStack expected) {
+        return !actual.isEmpty()
+                && actual.isFluidEqual(expected)
+                && Objects.equals(actual.getTag(), expected.getTag());
+    }
+
+    public static final class Simulation {
+        private final List<SimulatedFluidTank> simulatedTanks;
+
+        private Simulation(List<SimulatedFluidTank> simulatedTanks) {
+            this.simulatedTanks = simulatedTanks;
+        }
+
+        public boolean canDrainAll(List<BreakTableFluidSource> sources) {
+            List<SimulatedFluidTank> probe = copySimulatedTanks(this.simulatedTanks);
+
+            for (BreakTableFluidSource source : sources) {
+                FluidStack requested = source.fluid().copy();
+
+                if (requested.isEmpty()) {
+                    continue;
+                }
+
+                if (!drainFromSimulatedTanks(probe, source.slot(), requested)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public void drainAll(List<BreakTableFluidSource> sources) {
+            for (BreakTableFluidSource source : sources) {
+                FluidStack requested = source.fluid().copy();
+
+                if (requested.isEmpty()) {
+                    continue;
+                }
+
+                drainFromSimulatedTanks(this.simulatedTanks, source.slot(), requested);
+            }
+        }
+    }
+
+    private static List<SimulatedFluidTank> copySimulatedTanks(List<SimulatedFluidTank> sourceTanks) {
+        List<SimulatedFluidTank> copies = new ArrayList<>();
+
+        for (SimulatedFluidTank tank : sourceTanks) {
+            copies.add(new SimulatedFluidTank(
+                    tank.slot(),
+                    tank.tank(),
+                    tank.fluid().copy()
+            ));
+        }
+
+        return copies;
     }
 
     private record SimulatedFluidTank(int slot, int tank, FluidStack fluid) {

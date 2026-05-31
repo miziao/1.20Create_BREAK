@@ -33,9 +33,7 @@ public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipe
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Container linkedStorage = BreakTableLinkedStorages
-                .findFirst(context.level(), context.tablePos())
-                .orElse(null);
+        Container linkedStorage = context.linkedStorage();
 
         Set<BreakTableItemSource> sourcesWithCrushingRecipe = collectCrushingRecipes(
                 context,

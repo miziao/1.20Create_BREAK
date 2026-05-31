@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "create_break.refmap.json",
   "mixins": [
-    "TestMixin"
+    "TestMixin",
+    "PolymorphPlayerRecipeSelectionMixin"
   ],
   "client": [
     "client.SelectionWidgetMixin"

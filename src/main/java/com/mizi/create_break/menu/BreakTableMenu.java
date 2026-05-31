@@ -6,6 +6,7 @@ import com.illusivesoulworks.polymorph.api.common.capability.IPlayerRecipeData;
 import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.recipe.*;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
+import com.mizi.create_break.recipe.fluid.BreakTableFluidSources;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -55,6 +56,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     public static final int HOTBAR_SLOT_END = HOTBAR_SLOT_START + 9;
 
     private static final int MAX_BULK_CRAFTS = 64;
+    private static final int MAX_FAST_BULK_CRAFTS = 4096;
 
     private int fluidResultPreviewId = -1;
     private int fluidResultPreviewAmount = 0;
@@ -155,13 +157,20 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     }
 
     private String buildRecipeInputSignature(Level level, BlockPos tablePos) {
+        return buildRecipeInputSignature(
+                BreakTableLinkedStorages.findFirst(level, tablePos).orElse(null)
+        );
+    }
+
+    private String buildRecipeInputSignature(Container linkedStorage) {
         StringBuilder builder = new StringBuilder();
 
         appendContainerSignature(builder, "craft", this.craftSlots);
         appendContainerSignature(builder, "fluid_output", this.fluidOutputSlots);
 
-        BreakTableLinkedStorages.findFirst(level, tablePos)
-                .ifPresent(storage -> appendContainerSignature(builder, "storage", storage));
+        if (linkedStorage != null) {
+            appendContainerSignature(builder, "storage", linkedStorage);
+        }
 
         return builder.toString();
     }
@@ -372,12 +381,13 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             return;
         }
 
-        this.lastRecipeInputSignature = buildRecipeInputSignature(level, tablePos);
+        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(level, tablePos);
+
+        this.lastRecipeInputSignature = buildRecipeInputSignature(linkedStorage.orElse(null));
         ResourceLocation selectedRecipeId = getSelectedRecipeId();
 
         this.matchingOptions.clear();
 
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(level, tablePos);
         this.fluidOutputTargets = createFluidOutputTargets(linkedStorage.orElse(null));
 
         for (CraftingRecipe recipe : level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
@@ -401,7 +411,13 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         }
 
         List<BreakTableRecipeOption> linkedOptions = new ArrayList<>();
-        BreakTableLinkedRecipeProviders.collect(level, tablePos, this.craftSlots, linkedOptions);
+        BreakTableLinkedRecipeProviders.collect(
+                level,
+                tablePos,
+                this.craftSlots,
+                linkedStorage.orElse(null),
+                linkedOptions
+        );
         linkedOptions.forEach(option -> addRecipeOption(level, option));
 
         this.matchingOptions.sort(Comparator
@@ -455,6 +471,31 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         option.ifPresent(breakTableRecipeOption ->
                 recipeData.get().setSelectedRecipe(breakTableRecipeOption.recipe())
         );
+    }
+
+    public boolean selectPolymorphRecipe(ResourceLocation recipeId) {
+        Optional<? extends IPlayerRecipeData> recipeData = PolymorphApi.common().getRecipeData(this.player);
+        if (recipeData.isEmpty()) {
+            return false;
+        }
+
+        Optional<BreakTableRecipeOption> selectedOption = this.matchingOptions.stream()
+                .filter(option -> option.recipe().getId().equals(recipeId))
+                .findFirst();
+
+        if (selectedOption.isEmpty()) {
+            return false;
+        }
+
+        recipeData.get().setSelectedRecipe(selectedOption.get().recipe());
+
+        if (!this.player.level().isClientSide) {
+            updateResultSlot(this.player.level());
+            syncPolymorphRecipes();
+            this.broadcastChanges();
+        }
+
+        return true;
     }
 
     private String recipeSortKey(BreakTableRecipeOption option) {
@@ -838,10 +879,26 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             }
 
             BreakTableRecipeOption option = optionOptional.get();
+
+            if (tryFastBulkQuickCraft(player, level, tablePos, option, movedStack)) {
+                return;
+            }
+
+            BreakTableFluidSources.Simulation fluidInputSimulation = option.fluidInputSources().isEmpty()
+                    ? null
+                    : BreakTableFluidSources.simulate(this.craftSlots);
+            BreakTableFluidOutputs.Simulation fluidOutputSimulation = option.hasFluidOutput()
+                    ? BreakTableFluidOutputs.simulate(this.fluidOutputTargets)
+                    : null;
+            List<com.mizi.create_break.recipe.fluid.BreakTableFluidSource> pendingFluidDrains = new ArrayList<>();
             int craftedCount = 0;
 
             while (craftedCount < MAX_BULK_CRAFTS) {
-                BreakTableCraftCheckResult checkResult = option.canCraft(player, this.craftSlots, this.fluidOutputTargets);
+                BreakTableCraftCheckResult checkResult = getQuickCraftCheckResult(
+                        option,
+                        fluidInputSimulation,
+                        fluidOutputSimulation
+                );
 
                 if (!checkResult.canCraft()) {
                     if (checkResult.shouldFlashFluidOutputSlot()) {
@@ -857,8 +914,18 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
                         break;
                     }
 
-                    if (!option.craft(player, this.craftSlots, this.fluidOutputTargets, ItemStack.EMPTY)) {
+                    if (!option.craftQuickStep(player, this.craftSlots, ItemStack.EMPTY)) {
                         break;
+                    }
+
+                    if (fluidInputSimulation != null) {
+                        fluidInputSimulation.drainAll(option.fluidInputSources());
+                        appendFluidSources(pendingFluidDrains, option.fluidInputSources());
+                    }
+
+                    if (fluidOutputSimulation != null) {
+                        fluidOutputSimulation.planFill(option.fluidOutputs())
+                                .ifPresent(fluidOutputSimulation::apply);
                     }
 
                     craftedCount++;
@@ -871,8 +938,18 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
                     break;
                 }
 
-                if (!option.craft(player, this.craftSlots, this.fluidOutputTargets, craftedStack)) {
+                if (!option.craftQuickStep(player, this.craftSlots, craftedStack)) {
                     break;
+                }
+
+                if (fluidInputSimulation != null) {
+                    fluidInputSimulation.drainAll(option.fluidInputSources());
+                    appendFluidSources(pendingFluidDrains, option.fluidInputSources());
+                }
+
+                if (fluidOutputSimulation != null) {
+                    fluidOutputSimulation.planFill(option.fluidOutputs())
+                            .ifPresent(fluidOutputSimulation::apply);
                 }
 
                 ItemStack resultToMove = craftedStack.copy();
@@ -892,12 +969,147 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             }
 
             if (craftedCount > 0) {
+                if (!pendingFluidDrains.isEmpty()
+                        && !BreakTableFluidSources.drainAll(this.craftSlots, pendingFluidDrains)) {
+                    return;
+                }
+
+                if (fluidOutputSimulation != null) {
+                    fluidOutputSimulation.commitTo(this.fluidOutputTargets);
+                }
+
+                option.onCrafted(player, craftedCount);
+
                 refreshRecipeOptions(level, tablePos);
                 this.broadcastChanges();
             }
         });
 
         return movedStack[0];
+    }
+
+    private boolean tryFastBulkQuickCraft(
+            Player player,
+            Level level,
+            BlockPos tablePos,
+            BreakTableRecipeOption option,
+            ItemStack[] movedStack
+    ) {
+        if (!option.supportsBulkQuickCraft(this.craftSlots)) {
+            return false;
+        }
+
+        ItemStack result = option.result();
+        if (result.isEmpty()) {
+            return false;
+        }
+
+        int inputLimit = option.getMaxBulkCrafts(this.craftSlots, MAX_FAST_BULK_CRAFTS);
+        int inventoryLimit = getMaxCraftsMovableToPlayerInventory(result, inputLimit);
+        int craftedCount = Math.min(inputLimit, inventoryLimit);
+
+        if (craftedCount <= 0) {
+            return true;
+        }
+
+        long totalResultCount = (long) result.getCount() * craftedCount;
+        if (totalResultCount > Integer.MAX_VALUE) {
+            craftedCount = Integer.MAX_VALUE / result.getCount();
+            totalResultCount = (long) result.getCount() * craftedCount;
+        }
+
+        if (craftedCount <= 0) {
+            return true;
+        }
+
+        ItemStack craftedStack = result.copy();
+        craftedStack.setCount((int) totalResultCount);
+
+        if (!option.craftBulk(player, this.craftSlots, craftedStack, craftedCount)) {
+            return true;
+        }
+
+        ItemStack resultToMove = craftedStack.copy();
+        if (!this.moveItemStackTo(resultToMove, INV_SLOT_START, HOTBAR_SLOT_END, true)) {
+            giveOrDrop(player, resultToMove);
+        } else if (!resultToMove.isEmpty()) {
+            giveOrDrop(player, resultToMove);
+        }
+
+        movedStack[0] = craftedStack.copy();
+        option.onCrafted(player, craftedCount);
+
+        refreshRecipeOptions(level, tablePos);
+        this.broadcastChanges();
+        return true;
+    }
+
+    private void appendFluidSources(
+            List<com.mizi.create_break.recipe.fluid.BreakTableFluidSource> target,
+            List<com.mizi.create_break.recipe.fluid.BreakTableFluidSource> sources
+    ) {
+        for (com.mizi.create_break.recipe.fluid.BreakTableFluidSource source : sources) {
+            target.add(new com.mizi.create_break.recipe.fluid.BreakTableFluidSource(
+                    source.slot(),
+                    source.fluid().copy()
+            ));
+        }
+    }
+
+    private BreakTableCraftCheckResult getQuickCraftCheckResult(
+            BreakTableRecipeOption option,
+            BreakTableFluidSources.Simulation fluidInputSimulation,
+            BreakTableFluidOutputs.Simulation fluidOutputSimulation
+    ) {
+        BreakTableCraftCheckResult itemCheck = option.canCraftInputsOnly(this.craftSlots);
+        if (!itemCheck.canCraft()) {
+            return itemCheck;
+        }
+
+        if (fluidInputSimulation != null
+                && !fluidInputSimulation.canDrainAll(option.fluidInputSources())) {
+            return BreakTableCraftCheckResult.BLOCKED;
+        }
+
+        if (fluidOutputSimulation != null
+                && fluidOutputSimulation.planFill(option.fluidOutputs()).isEmpty()) {
+            return BreakTableCraftCheckResult.BLOCKED_BY_FLUID_OUTPUT;
+        }
+
+        return BreakTableCraftCheckResult.READY;
+    }
+
+    private int getMaxCraftsMovableToPlayerInventory(ItemStack result, int maxCrafts) {
+        if (result.isEmpty() || maxCrafts <= 0) {
+            return 0;
+        }
+
+        long requiredItems = (long) result.getCount() * maxCrafts;
+        long capacity = 0;
+
+        for (int slotIndex = INV_SLOT_START; slotIndex < HOTBAR_SLOT_END && capacity < requiredItems; slotIndex++) {
+            Slot slot = this.slots.get(slotIndex);
+            ItemStack existing = slot.getItem();
+
+            if (existing.isEmpty() || !ItemStack.isSameItemSameTags(existing, result)) {
+                continue;
+            }
+
+            int maxStackSize = Math.min(slot.getMaxStackSize(result), result.getMaxStackSize());
+            capacity += Math.max(0, maxStackSize - existing.getCount());
+        }
+
+        for (int slotIndex = INV_SLOT_START; slotIndex < HOTBAR_SLOT_END && capacity < requiredItems; slotIndex++) {
+            Slot slot = this.slots.get(slotIndex);
+
+            if (!slot.getItem().isEmpty() || !slot.mayPlace(result)) {
+                continue;
+            }
+
+            capacity += Math.min(slot.getMaxStackSize(result), result.getMaxStackSize());
+        }
+
+        return (int) Math.min(maxCrafts, capacity / result.getCount());
     }
 
     private boolean canFullyMoveToPlayerInventory(ItemStack stack) {
@@ -997,12 +1209,12 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             } else if (slotIndex >= INV_SLOT_START && slotIndex < HOTBAR_SLOT_END) {
                 Slot fluidSlot = this.slots.get(FLUID_OUTPUT_SLOT);
 
-                if (fluidSlot.mayPlace(stack) && !fluidSlot.hasItem()) {
-                    if (!this.moveItemStackTo(stack, FLUID_OUTPUT_SLOT, FLUID_OUTPUT_SLOT + 1, false)) {
-                        return ItemStack.EMPTY;
-                    }
-                } else if (!this.moveItemStackTo(stack, CRAFT_SLOT_START, CRAFT_SLOT_END, false)) {
-                    if (slotIndex < HOTBAR_SLOT_START) {
+                if (!this.moveItemStackTo(stack, CRAFT_SLOT_START, CRAFT_SLOT_END, false)) {
+                    if (fluidSlot.mayPlace(stack) && !fluidSlot.hasItem()) {
+                        if (!this.moveItemStackTo(stack, FLUID_OUTPUT_SLOT, FLUID_OUTPUT_SLOT + 1, false)) {
+                            return ItemStack.EMPTY;
+                        }
+                    } else if (slotIndex < HOTBAR_SLOT_START) {
                         if (!this.moveItemStackTo(stack, HOTBAR_SLOT_START, HOTBAR_SLOT_END, false)) {
                             return ItemStack.EMPTY;
                         }

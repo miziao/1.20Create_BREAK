@@ -8,11 +8,15 @@ import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.equipment.sandPaper.SandPaperPolishingRecipe;
+import com.simibubi.create.content.equipment.sandPaper.SandPaperPolishingRecipe.SandPaperInv;
 import com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe;
 import com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeType;
@@ -25,13 +29,16 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String DEPLOYER_ID = "create:deployer";
 
-    private static final String SAND_PAPER_ID = "create:sand_paper";
-    private static final String RED_SAND_PAPER_ID = "create:red_sand_paper";
+    private static final TagKey<Item> SANDPAPER_TAG = TagKey.create(
+            Registries.ITEM,
+            Objects.requireNonNull(ResourceLocation.tryBuild("create", "sandpaper"))
+    );
 
     @Override
     public boolean matches(BreakTableRecipeContext context) {
@@ -40,11 +47,11 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
 
     @Override
     public void collectRecipes(BreakTableRecipeContext context, List<BreakTableRecipeOption> recipes) {
-        Optional<Container> linkedStorage = BreakTableLinkedStorages.findFirst(context.level(), context.tablePos());
+        Container linkedStorage = context.linkedStorage();
 
-        collectDeployingRecipes(context, recipes, linkedStorage.orElse(null));
-        collectItemApplicationRecipes(context, recipes, linkedStorage.orElse(null));
-        collectSandpaperRecipes(context, recipes, linkedStorage.orElse(null));
+        collectDeployingRecipes(context, recipes, linkedStorage);
+        collectItemApplicationRecipes(context, recipes, linkedStorage);
+        collectSandpaperRecipes(context, recipes, linkedStorage);
     }
 
     private void collectDeployingRecipes(
@@ -66,6 +73,10 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
 
             Optional<SourcePair> sourcePair = findSourcePair(context, linkedStorage, processedIngredient, heldIngredient);
             if (sourcePair.isEmpty()) {
+                continue;
+            }
+
+            if (!matchesTwoInputRecipe(context, linkedStorage, sourcePair.get(), recipe)) {
                 continue;
             }
 
@@ -97,6 +108,10 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
 
             Optional<SourcePair> sourcePair = findSourcePair(context, linkedStorage, processedIngredient, heldIngredient);
             if (sourcePair.isEmpty()) {
+                continue;
+            }
+
+            if (!matchesTwoInputRecipe(context, linkedStorage, sourcePair.get(), recipe)) {
                 continue;
             }
 
@@ -140,13 +155,20 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
                 continue;
             }
 
-            Optional<BreakTableItemSource> sandpaperSource = findSandpaperSource(
+            Optional<BreakTableItemSource> sandpaperSource = findSource(
                     context,
                     linkedStorage,
+                    Ingredient.of(SANDPAPER_TAG),
                     List.of(processedSource.get())
             );
 
             if (sandpaperSource.isEmpty()) {
+                continue;
+            }
+
+            if (!recipe.matches(new SandPaperInv(
+                    getStack(context, linkedStorage, processedSource.get())
+            ), context.level())) {
                 continue;
             }
 
@@ -232,12 +254,31 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
             return Optional.empty();
         }
 
-        RecipeWrapper wrapper = twoInput(
-                getStack(context, linkedStorage, processedSource.get()),
-                getStack(context, linkedStorage, heldSource.get())
-        );
-
         return Optional.of(new SourcePair(processedSource.get(), heldSource.get()));
+    }
+
+    private boolean matchesTwoInputRecipe(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            SourcePair sourcePair,
+            DeployerApplicationRecipe recipe
+    ) {
+        return recipe.matches(twoInput(
+                getStack(context, linkedStorage, sourcePair.processedSource()),
+                getStack(context, linkedStorage, sourcePair.heldSource())
+        ), context.level());
+    }
+
+    private boolean matchesTwoInputRecipe(
+            BreakTableRecipeContext context,
+            Container linkedStorage,
+            SourcePair sourcePair,
+            ItemApplicationRecipe recipe
+    ) {
+        return recipe.matches(twoInput(
+                getStack(context, linkedStorage, sourcePair.processedSource()),
+                getStack(context, linkedStorage, sourcePair.heldSource())
+        ), context.level());
     }
 
     private Optional<BreakTableItemSource> findSource(
@@ -269,34 +310,6 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
         return Optional.empty();
     }
 
-    private Optional<BreakTableItemSource> findSandpaperSource(
-            BreakTableRecipeContext context,
-            Container linkedStorage,
-            List<BreakTableItemSource> alreadyUsed
-    ) {
-        for (int slot = 0; slot < context.inputs().getContainerSize(); slot++) {
-            BreakTableItemSource source = BreakTableItemSource.craft(slot);
-
-            ItemStack stack = context.inputs().getItem(slot);
-            if (canUseSandpaper(source, stack, alreadyUsed)) {
-                return Optional.of(source);
-            }
-        }
-
-        if (linkedStorage != null) {
-            for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
-                BreakTableItemSource source = BreakTableItemSource.storage(slot);
-
-                ItemStack stack = linkedStorage.getItem(slot);
-                if (canUseSandpaper(source, stack, alreadyUsed)) {
-                    return Optional.of(source);
-                }
-            }
-        }
-
-        return Optional.empty();
-    }
-
     private boolean canUseSource(
             BreakTableItemSource source,
             ItemStack stack,
@@ -317,23 +330,6 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
         }
 
         return ingredient.test(stack);
-    }
-
-    private boolean canUseSandpaper(
-            BreakTableItemSource source,
-            ItemStack stack,
-            List<BreakTableItemSource> alreadyUsed
-    ) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-
-        int usedCount = countUsed(source, alreadyUsed);
-        if (stack.getCount() <= usedCount) {
-            return false;
-        }
-
-        return isSandpaper(stack);
     }
 
     private int countUsed(BreakTableItemSource source, List<BreakTableItemSource> alreadyUsed) {
@@ -471,16 +467,6 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
         }
 
         return null;
-    }
-
-    private boolean isSandpaper(ItemStack stack) {
-        ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        if (key == null) {
-            return false;
-        }
-
-        String id = key.toString();
-        return SAND_PAPER_ID.equals(id) || RED_SAND_PAPER_ID.equals(id);
     }
 
     @SuppressWarnings("unchecked")

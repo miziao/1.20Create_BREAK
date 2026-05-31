@@ -59,9 +59,7 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
             return;
         }
 
-        Container linkedStorage = BreakTableLinkedStorages
-                .findFirst(context.level(), context.tablePos())
-                .orElse(null);
+        Container linkedStorage = context.linkedStorage();
 
         if (links.hasLava()) {
             collectBulkBlastingRecipes(context, recipes, linkedStorage);
