@@ -1,5 +1,12 @@
 {
   "block.create_break.break_table": "create break table",
   "container.create_break.break_table": "create break table",
-  "itemGroup.create_break_tab": "create_break"
+  "itemGroup.create_break_tab": "create_break",
+  "create_break.polymorph.output": "%1$s [%2$s]",
+  "create_break.recipe.crafting": "Crafting",
+  "create_break.linked_recipes.title": "Linked Recipes",
+  "create_break.linked_recipes.empty": "No recipes",
+  "create_break.linked_recipes.expand": "Show linked recipes",
+  "create_break.linked_recipes.collapse": "Hide linked recipes",
+  "create_break.linked_recipes.select": "Click to select"
 }

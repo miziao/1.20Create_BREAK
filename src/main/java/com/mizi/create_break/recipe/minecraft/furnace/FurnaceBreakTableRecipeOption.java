@@ -1,5 +1,7 @@
-package com.mizi.create_break.recipe;
+package com.mizi.create_break.recipe.minecraft.furnace;
 
+import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Container;

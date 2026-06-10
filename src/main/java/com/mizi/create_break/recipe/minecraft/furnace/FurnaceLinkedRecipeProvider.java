@@ -1,7 +1,9 @@
-package com.mizi.create_break.recipe;
+package com.mizi.create_break.recipe.minecraft.furnace;
 
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
-import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
+import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
+import com.mizi.create_break.recipe.BreakTableRecipeContext;
+import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
@@ -92,8 +94,7 @@ public class FurnaceLinkedRecipeProvider implements BreakTableLinkedRecipeProvid
     }
 
     private boolean canUseStack(ItemStack stack) {
-        return !stack.isEmpty()
-                && !BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
+        return !stack.isEmpty();
     }
 
     private SimpleContainer singleInput(ItemStack stack) {

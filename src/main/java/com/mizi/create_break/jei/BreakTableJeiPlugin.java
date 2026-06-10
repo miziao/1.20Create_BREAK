@@ -5,32 +5,61 @@ import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.client.screen.BreakTableScreen;
 import com.mizi.create_break.menu.BreakTableMenu;
 import com.mizi.create_break.menu.MenuRegistry;
+import mezz.jei.api.gui.drawable.IDrawable;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
+import mezz.jei.api.runtime.IJeiRuntime;
+import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.RecipeType;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.List;
+import java.util.Optional;
+
 @JeiPlugin
 public class BreakTableJeiPlugin implements IModPlugin {
+    private static IJeiRuntime runtime;
+
     @Override
     public ResourceLocation getPluginUid() {
         return CreateBreak.getResource("jei_plugin");
     }
 
+    public static Optional<IDrawable> getRecipeCategoryIcon(ResourceLocation categoryId) {
+        IJeiRuntime currentRuntime = runtime;
+
+        if (currentRuntime == null) {
+            return Optional.empty();
+        }
+
+        return currentRuntime.getRecipeManager()
+                .getRecipeType(categoryId)
+                .map(recipeType -> {
+                    IRecipeCategory<?> category = currentRuntime.getRecipeManager().getRecipeCategory(recipeType);
+                    return category.getIcon();
+                });
+    }
+
+    @Override
+    public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
+        runtime = jeiRuntime;
+    }
+
+    @Override
+    public void onRuntimeUnavailable() {
+        runtime = null;
+    }
+
     @Override
     public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
         registration.addRecipeTransferHandler(
-                BreakTableMenu.class,
-                MenuRegistry.BREAK_TABLE_MENU.get(),
-                RecipeTypes.CRAFTING,
-                BreakTableMenu.CRAFT_SLOT_START,
-                BreakTableMenu.CRAFT_SLOT_COUNT,
-                BreakTableMenu.INV_SLOT_START,
-                36
+                BreakTableJeiRecipeTransferHandler.create(registration.getTransferHelper(), RecipeTypes.CRAFTING),
+                RecipeTypes.CRAFTING
         );
     }
 
@@ -38,6 +67,7 @@ public class BreakTableJeiPlugin implements IModPlugin {
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
         registration.addRecipeCatalysts(RecipeTypes.CRAFTING, BlockRegistry.BREAK_TABLE.get());
         registration.addRecipeCatalysts(RecipeTypes.SMELTING, BlockRegistry.BREAK_TABLE.get());
+        registration.addRecipeCatalysts(RecipeTypes.BREWING, BlockRegistry.BREAK_TABLE.get());
         registerCreateRecipeCatalysts(registration);
         registerCreateAdditionRecipeCatalysts(registration);
         registerFarmersDelightRecipeCatalysts(registration);
@@ -46,6 +76,12 @@ public class BreakTableJeiPlugin implements IModPlugin {
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addRecipeClickArea(BreakTableScreen.class, 88, 32, 28, 23, RecipeTypes.CRAFTING);
+        registration.addGuiContainerHandler(BreakTableScreen.class, new IGuiContainerHandler<>() {
+            @Override
+            public List<net.minecraft.client.renderer.Rect2i> getGuiExtraAreas(BreakTableScreen screen) {
+                return screen.getJeiExclusionAreas();
+            }
+        });
     }
 
     private void registerCreateRecipeCatalysts(IRecipeCatalystRegistration registration) {

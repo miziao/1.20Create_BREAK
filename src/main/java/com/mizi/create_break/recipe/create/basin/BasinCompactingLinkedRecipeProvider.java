@@ -5,7 +5,6 @@ import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidInputMatcher;
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
@@ -173,10 +172,6 @@ public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedReci
                 continue;
             }
 
-            if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                continue;
-            }
-
             sources.add(BreakTableItemSource.craft(slot));
             counts.add(stack.getCount());
         }
@@ -186,10 +181,6 @@ public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedReci
                 ItemStack stack = linkedStorage.getItem(slot);
 
                 if (stack.isEmpty()) {
-                    continue;
-                }
-
-                if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
                     continue;
                 }
 

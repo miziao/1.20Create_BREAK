@@ -3,6 +3,7 @@ package com.mizi.create_break.recipe.create.mixer;
 import com.mizi.create_break.recipe.BreakTableCraftCheckResult;
 import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.create.ProcessingBonusOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSources;
@@ -73,6 +74,11 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public BreakTableCraftCheckResult canCraft(Player player, CraftingContainer inputs, Container fluidOutputs) {
+        BreakTableCraftCheckResult baseCheck = super.canCraft(player, inputs, fluidOutputs);
+        if (!baseCheck.canCraft()) {
+            return baseCheck;
+        }
+
         if (!BreakTableFluidSources.canDrainAll(inputs, this.fluidSources)) {
             return BreakTableCraftCheckResult.BLOCKED;
         }
@@ -98,19 +104,7 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
             return false;
         }
 
-        for (ProcessingOutput output : this.bonusOutputs) {
-            ItemStack rolled = output.rollOutput();
-
-            if (rolled.isEmpty()) {
-                continue;
-            }
-
-            if (!rolled.isItemEnabled(player.level().enabledFeatures())) {
-                continue;
-            }
-
-            giveOrDrop(player, rolled);
-        }
+        ProcessingBonusOutputs.rollAndGive(player, this.bonusOutputs, 1);
 
         return true;
     }
@@ -121,19 +115,7 @@ public class MixerBreakTableRecipeOption extends BreakTableRecipeOption {
             return false;
         }
 
-        for (ProcessingOutput output : this.bonusOutputs) {
-            ItemStack rolled = output.rollOutput();
-
-            if (rolled.isEmpty()) {
-                continue;
-            }
-
-            if (!rolled.isItemEnabled(player.level().enabledFeatures())) {
-                continue;
-            }
-
-            giveOrDrop(player, rolled);
-        }
+        ProcessingBonusOutputs.rollAndGive(player, this.bonusOutputs, 1);
 
         return true;
     }

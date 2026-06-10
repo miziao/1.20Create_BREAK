@@ -1,7 +1,5 @@
 package com.mizi.create_break.recipe.fluid;
 
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
@@ -23,49 +21,6 @@ public final class BreakTableFluidOutputs {
     public static boolean isFluidContainer(ItemStack stack) {
         return !stack.isEmpty()
                 && BreakTableFluidHandlers.getItemFluidHandler(stack).isPresent();
-    }
-
-    public static boolean shouldIgnoreAsCraftingIngredient(ItemStack stack) {
-        return isFluidContainer(stack) || hasFluidTankTag(stack);
-    }
-
-    private static boolean hasFluidTankTag(ItemStack stack) {
-        if (stack.isEmpty() || !stack.hasTag()) {
-            return false;
-        }
-
-        CompoundTag tag = stack.getTag();
-        if (tag == null) {
-            return false;
-        }
-
-        return hasFluidData(tag, "tank")
-                || hasFluidData(tag, "Tank")
-                || hasFluidData(tag, "fluid")
-                || hasFluidData(tag, "Fluid")
-                || hasMekanismFluidData(tag);
-    }
-
-    private static boolean hasFluidData(CompoundTag root, String key) {
-        if (!root.contains(key, Tag.TAG_COMPOUND)) {
-            return false;
-        }
-
-        CompoundTag tank = root.getCompound(key);
-
-        return tank.contains("FluidName")
-                || tank.contains("Fluid")
-                || tank.contains("id")
-                || tank.contains("Amount");
-    }
-
-    private static boolean hasMekanismFluidData(CompoundTag root) {
-        if (!root.contains("mekData", Tag.TAG_COMPOUND)) {
-            return false;
-        }
-
-        CompoundTag mekData = root.getCompound("mekData");
-        return mekData.contains("FluidTanks", Tag.TAG_LIST);
     }
 
     public static boolean canStore(Container outputSlots, List<FluidStack> fluids) {

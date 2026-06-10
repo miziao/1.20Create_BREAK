@@ -4,14 +4,20 @@ import com.illusivesoulworks.polymorph.api.PolymorphApi;
 import com.illusivesoulworks.polymorph.api.common.base.IRecipePair;
 import com.illusivesoulworks.polymorph.api.common.capability.IPlayerRecipeData;
 import com.mizi.create_break.block.BlockRegistry;
+import com.mizi.create_break.network.FluidResultPreviewPayload;
+import com.mizi.create_break.network.LinkedRecipeUpdatePayload;
+import com.mizi.create_break.network.PacketHandler;
 import com.mizi.create_break.recipe.*;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSources;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,17 +34,31 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.tags.FluidTags;
 import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -57,10 +77,57 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
 
     private static final int MAX_BULK_CRAFTS = 64;
     private static final int MAX_FAST_BULK_CRAFTS = 4096;
+    private static final int MAX_LINKED_RECIPE_CATEGORY_SCAN = 512;
+    private static final int PENDING_JEI_TRANSFER_RECIPE_REFRESH_LIMIT = 80;
+    private static final String POLYMORPH_RECIPE_TAG = "CreateBreakPolymorphRecipe";
+    private static final ResourceLocation BLOCK_FURNACE = jeiCategory("minecraft", "furnace");
+    private static final ResourceLocation BLOCK_BREWING_STAND = jeiCategory("minecraft", "brewing_stand");
+    private static final ResourceLocation BLOCK_CREATE_MILLSTONE = jeiCategory("create", "millstone");
+    private static final ResourceLocation BLOCK_CREATE_ENCASED_FAN = jeiCategory("create", "encased_fan");
+    private static final ResourceLocation BLOCK_CREATE_CRUSHING_WHEEL = jeiCategory("create", "crushing_wheel");
+    private static final ResourceLocation BLOCK_CREATE_SPOUT = jeiCategory("create", "spout");
+    private static final ResourceLocation BLOCK_CREATE_MECHANICAL_MIXER = jeiCategory("create", "mechanical_mixer");
+    private static final ResourceLocation BLOCK_CREATE_MECHANICAL_CRAFTER = jeiCategory("create", "mechanical_crafter");
+    private static final ResourceLocation BLOCK_CREATE_DEPOT = jeiCategory("create", "depot");
+    private static final ResourceLocation BLOCK_CREATE_DEPLOYER = jeiCategory("create", "deployer");
+    private static final ResourceLocation BLOCK_CREATE_MECHANICAL_SAW = jeiCategory("create", "mechanical_saw");
+    private static final ResourceLocation BLOCK_CREATE_MECHANICAL_PRESS = jeiCategory("create", "mechanical_press");
+    private static final ResourceLocation BLOCK_CREATE_BASIN = jeiCategory("create", "basin");
+    private static final ResourceLocation BLOCK_CREATEADDITION_ROLLING_MILL = jeiCategory("createaddition", "rolling_mill");
+    private static final ResourceLocation BLOCK_FARMERSDELIGHT_COOKING_POT = jeiCategory("farmersdelight", "cooking_pot");
+    private static final ResourceLocation BLOCK_FARMERSDELIGHT_CUTTING_BOARD = jeiCategory("farmersdelight", "cutting_board");
+    private static final ResourceLocation JEI_CRAFTING_CATEGORY = jeiCategory("minecraft", "crafting");
+    private static final ResourceLocation JEI_FURNACE_CATEGORY = jeiCategory("minecraft", "furnace");
+    private static final ResourceLocation JEI_SMOKING_CATEGORY = jeiCategory("minecraft", "smoking");
+    private static final ResourceLocation JEI_BLASTING_CATEGORY = jeiCategory("minecraft", "blasting");
+    private static final ResourceLocation JEI_BREWING_CATEGORY = jeiCategory("minecraft", "brewing");
+    private static final ResourceLocation JEI_FAN_BLASTING_CATEGORY = jeiCategory("create", "fan_blasting");
+    private static final ResourceLocation JEI_FAN_SMOKING_CATEGORY = jeiCategory("create", "fan_smoking");
+    private static final ResourceLocation JEI_FAN_WASHING_CATEGORY = jeiCategory("create", "fan_washing");
+    private static final ResourceLocation JEI_FAN_HAUNTING_CATEGORY = jeiCategory("create", "fan_haunting");
+    private static final ResourceLocation JEI_MIXING_CATEGORY = jeiCategory("create", "mixing");
+    private static final ResourceLocation JEI_AUTOMATIC_BREWING_CATEGORY = jeiCategory("create", "automatic_brewing");
+    private static final ResourceLocation JEI_COMPACTING_CATEGORY = jeiCategory("create", "compacting");
+    private static final ResourceLocation JEI_SPOUT_FILLING_CATEGORY = jeiCategory("create", "spout_filling");
+    private static final ResourceLocation JEI_PRESSING_CATEGORY = jeiCategory("create", "pressing");
+    private static final ResourceLocation JEI_SAWING_CATEGORY = jeiCategory("create", "sawing");
+    private static final ResourceLocation JEI_MILLING_CATEGORY = jeiCategory("create", "milling");
+    private static final ResourceLocation JEI_CRUSHING_CATEGORY = jeiCategory("create", "crushing");
+    private static final ResourceLocation JEI_DEPLOYING_CATEGORY = jeiCategory("create", "deploying");
+    private static final ResourceLocation JEI_ITEM_APPLICATION_CATEGORY = jeiCategory("create", "item_application");
+    private static final ResourceLocation JEI_SANDPAPER_POLISHING_CATEGORY = jeiCategory("create", "sandpaper_polishing");
+    private static final ResourceLocation JEI_MECHANICAL_CRAFTING_CATEGORY = jeiCategory("create", "mechanical_crafting");
+    private static final ResourceLocation JEI_SEQUENCED_ASSEMBLY_CATEGORY = jeiCategory("create", "sequenced_assembly");
+    private static final ResourceLocation JEI_ROLLING_CATEGORY = jeiCategory("createaddition", "rolling");
+    private static final ResourceLocation JEI_COOKING_POT_CATEGORY = jeiCategory("farmersdelight", "cooking");
+    private static final ResourceLocation JEI_CUTTING_BOARD_CATEGORY = jeiCategory("farmersdelight", "cutting");
 
     private int fluidResultPreviewId = -1;
     private int fluidResultPreviewAmount = 0;
+    private FluidStack fluidResultPreview = FluidStack.EMPTY;
     private String lastRecipeInputSignature = "";
+    private ResourceLocation pendingJeiTransferRecipeId;
+    private int pendingJeiTransferRecipeRefreshes;
 
     private final CraftingContainer craftSlots = new TransientCraftingContainer(this, 3, 3);
     private final ResultContainer resultSlots = new ResultContainer();
@@ -72,6 +139,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     private final ContainerLevelAccess access;
     private final Player player;
     private final List<BreakTableRecipeOption> matchingOptions = new ArrayList<>();
+    private List<BreakTableLinkedRecipeDisplay> linkedRecipeDisplays = List.of();
 
     public BreakTableMenu(int containerId, Inventory playerInventory, FriendlyByteBuf extraData) {
         this(containerId, playerInventory, ContainerLevelAccess.create(playerInventory.player.level(), extraData.readBlockPos()));
@@ -156,6 +224,11 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         return ContainerLevelAccess.create(level, blockEntity.getBlockPos());
     }
 
+    private static ResourceLocation jeiCategory(String namespace, String path) {
+        return Objects.requireNonNull(ResourceLocation.tryBuild(namespace, path),
+                () -> "Invalid JEI category id: " + namespace + ":" + path);
+    }
+
     private String buildRecipeInputSignature(Level level, BlockPos tablePos) {
         return buildRecipeInputSignature(
                 BreakTableLinkedStorages.findFirst(level, tablePos).orElse(null)
@@ -229,10 +302,6 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         for (int slot = 0; slot < CRAFT_SLOT_COUNT; slot++) {
             ItemStack stack = this.craftSlots.getItem(slot);
 
-            if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                continue;
-            }
-
             if (!stack.isEmpty() && ingredient.test(stack)) {
                 candidates++;
             }
@@ -241,10 +310,6 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         if (linkedStorage != null) {
             for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
                 ItemStack stack = linkedStorage.getItem(slot);
-
-                if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                    continue;
-                }
 
                 if (!stack.isEmpty() && ingredient.test(stack)) {
                     candidates++;
@@ -262,7 +327,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         for (int slot = 0; slot < CRAFT_SLOT_COUNT; slot++) {
             ItemStack stack = this.craftSlots.getItem(slot);
 
-            if (stack.isEmpty() || BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
+            if (stack.isEmpty()) {
                 continue;
             }
 
@@ -274,7 +339,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             for (int slot = 0; slot < linkedStorage.getContainerSize(); slot++) {
                 ItemStack stack = linkedStorage.getItem(slot);
 
-                if (stack.isEmpty() || BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
+                if (stack.isEmpty()) {
                     continue;
                 }
 
@@ -423,11 +488,31 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         this.matchingOptions.sort(Comparator
                 .comparing((BreakTableRecipeOption option) -> !option.isFluidOnlyResult())
                 .thenComparing(this::recipeSortKey)
+                .thenComparingInt(this::getRecipeMaterialCost)
+                .thenComparing(this::isVanillaCraftingRecipe)
                 .thenComparing(option -> option.recipe().getId().toString()));
 
-        restoreSelectedRecipeIfStillAvailable(selectedRecipeId);
+        if (!restorePendingJeiTransferRecipeIfAvailable(true)) {
+            restoreSelectedRecipeIfStillAvailable(selectedRecipeId);
+        }
 
         syncPolymorphRecipes();
+        syncLinkedRecipeDisplays(level, tablePos);
+        updateResultSlot(level);
+    }
+
+    private void refreshRecipeOptionsLightly(Level level, BlockPos tablePos, BreakTableRecipeOption craftedOption) {
+        Container linkedStorage = craftedOption.linkedStorage();
+
+        this.lastRecipeInputSignature = buildRecipeInputSignature(linkedStorage);
+        this.fluidOutputTargets = createFluidOutputTargets(linkedStorage);
+
+        this.matchingOptions.removeIf(option ->
+                option.canCraftInputsOnly(this.craftSlots) != BreakTableCraftCheckResult.READY
+        );
+
+        syncPolymorphRecipes();
+        syncLinkedRecipeDisplays(level, tablePos);
         updateResultSlot(level);
     }
 
@@ -473,11 +558,60 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         );
     }
 
-    public boolean selectPolymorphRecipe(ResourceLocation recipeId) {
+    private boolean restorePendingJeiTransferRecipeIfAvailable(boolean consumeAttempt) {
+        if (this.pendingJeiTransferRecipeId == null) {
+            return false;
+        }
+
+        Optional<BreakTableRecipeOption> option = this.matchingOptions.stream()
+                .filter(matchingOption -> matchingOption.recipe().getId().equals(this.pendingJeiTransferRecipeId))
+                .findFirst();
+
+        if (option.isPresent() && setSelectedRecipe(option.get().recipe())) {
+            clearPendingJeiTransferRecipe();
+            return true;
+        }
+
+        if (consumeAttempt) {
+            this.pendingJeiTransferRecipeRefreshes--;
+            if (this.pendingJeiTransferRecipeRefreshes <= 0) {
+                clearPendingJeiTransferRecipe();
+            }
+        }
+
+        return false;
+    }
+
+    private void clearPendingJeiTransferRecipe() {
+        this.pendingJeiTransferRecipeId = null;
+        this.pendingJeiTransferRecipeRefreshes = 0;
+    }
+
+    public void rememberJeiTransferRecipe(ResourceLocation recipeId) {
+        this.pendingJeiTransferRecipeId = recipeId;
+        this.pendingJeiTransferRecipeRefreshes = PENDING_JEI_TRANSFER_RECIPE_REFRESH_LIMIT;
+
+        if (restorePendingJeiTransferRecipeIfAvailable(false) && !this.player.level().isClientSide) {
+            updateResultSlot(this.player.level());
+            syncPolymorphRecipes();
+            this.access.execute(this::syncLinkedRecipeDisplays);
+            this.broadcastChanges();
+        }
+    }
+
+    private boolean setSelectedRecipe(Recipe<?> recipe) {
         Optional<? extends IPlayerRecipeData> recipeData = PolymorphApi.common().getRecipeData(this.player);
+
         if (recipeData.isEmpty()) {
             return false;
         }
+
+        recipeData.get().setSelectedRecipe(recipe);
+        return true;
+    }
+
+    public boolean selectPolymorphRecipe(ResourceLocation recipeId) {
+        clearPendingJeiTransferRecipe();
 
         Optional<BreakTableRecipeOption> selectedOption = this.matchingOptions.stream()
                 .filter(option -> option.recipe().getId().equals(recipeId))
@@ -487,11 +621,14 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
             return false;
         }
 
-        recipeData.get().setSelectedRecipe(selectedOption.get().recipe());
+        if (!setSelectedRecipe(selectedOption.get().recipe())) {
+            return false;
+        }
 
         if (!this.player.level().isClientSide) {
             updateResultSlot(this.player.level());
             syncPolymorphRecipes();
+            this.access.execute(this::syncLinkedRecipeDisplays);
             this.broadcastChanges();
         }
 
@@ -510,33 +647,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         return option.result().getDescriptionId();
     }
 
-    private boolean consumesOnlyIgnoredCraftingIngredients(BreakTableRecipeOption option) {
-        List<Integer> consumedSlots = option.consumedSlots();
-
-        if (consumedSlots.isEmpty()) {
-            return false;
-        }
-
-        for (int slot : consumedSlots) {
-            if (slot < 0 || slot >= this.craftSlots.getContainerSize()) {
-                return false;
-            }
-
-            ItemStack stack = this.craftSlots.getItem(slot);
-
-            if (!BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private void addRecipeOption(Level level, BreakTableRecipeOption option) {
-        if (consumesOnlyIgnoredCraftingIngredients(option)) {
-            return;
-        }
-
         ItemStack result = option.result();
         int existingIndex = findRecipeOptionIndex(option.recipe().getId());
 
@@ -639,16 +750,22 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
                 .orElse(FluidStack.EMPTY);
 
         if (preview.isEmpty()) {
-            this.fluidResultPreviewId = -1;
-            this.fluidResultPreviewAmount = 0;
+            updateFluidResultPreview(FluidStack.EMPTY);
+            sendFluidResultPreview(FluidStack.EMPTY);
             return;
         }
 
-        this.fluidResultPreviewId = BuiltInRegistries.FLUID.getId(preview.getFluid());
-        this.fluidResultPreviewAmount = preview.getAmount();
+        updateFluidResultPreview(preview);
+        sendFluidResultPreview(preview);
     }
 
     public FluidStack getFluidResultPreview() {
+        if (!this.fluidResultPreview.isEmpty()
+                && BuiltInRegistries.FLUID.getId(this.fluidResultPreview.getFluid()) == this.fluidResultPreviewId
+                && this.fluidResultPreview.getAmount() == this.fluidResultPreviewAmount) {
+            return this.fluidResultPreview.copy();
+        }
+
         if (this.fluidResultPreviewId < 0 || this.fluidResultPreviewAmount <= 0) {
             return FluidStack.EMPTY;
         }
@@ -659,6 +776,30 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         }
 
         return new FluidStack(fluid, this.fluidResultPreviewAmount);
+    }
+
+    public void updateFluidResultPreview(FluidStack preview) {
+        this.fluidResultPreview = preview.copy();
+
+        if (preview.isEmpty()) {
+            this.fluidResultPreviewId = -1;
+            this.fluidResultPreviewAmount = 0;
+            return;
+        }
+
+        this.fluidResultPreviewId = BuiltInRegistries.FLUID.getId(preview.getFluid());
+        this.fluidResultPreviewAmount = preview.getAmount();
+    }
+
+    private void sendFluidResultPreview(FluidStack preview) {
+        if (!(this.player instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+
+        PacketHandler.INSTANCE.send(
+                PacketDistributor.PLAYER.with(() -> serverPlayer),
+                new FluidResultPreviewPayload(this.containerId, preview)
+        );
     }
 
     private boolean isActiveFluidOnlyResult() {
@@ -679,8 +820,13 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         IPlayerRecipeData playerRecipeData = recipeDataOptional.get();
 
         SortedSet<IRecipePair> recipes = new TreeSet<>();
-        for (BreakTableRecipeOption option : this.matchingOptions) {
-            ItemStack polymorphOutput = option.polymorphOutput();
+        List<ItemStack> rawOutputs = this.matchingOptions.stream()
+                .map(BreakTableRecipeOption::polymorphOutput)
+                .toList();
+
+        for (int index = 0; index < this.matchingOptions.size(); index++) {
+            BreakTableRecipeOption option = this.matchingOptions.get(index);
+            ItemStack polymorphOutput = recipeDisplayOutput(rawOutputs, index);
 
             if (polymorphOutput.isEmpty()) {
                 continue;
@@ -710,6 +856,477 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         ResourceLocation selectedRecipeId = recipe == null ? null : recipe.getId();
         PolymorphApi.common().getPacketDistributor().sendRecipesListS2C(serverPlayer, recipes, selectedRecipeId);
     }
+
+    public List<BreakTableLinkedRecipeDisplay> getLinkedRecipeDisplays() {
+        return this.linkedRecipeDisplays;
+    }
+
+    public void updateLinkedRecipes(List<BreakTableLinkedRecipeDisplay> recipes) {
+        this.linkedRecipeDisplays = List.copyOf(recipes);
+    }
+
+    public void requestLinkedRecipeDisplaySync() {
+        if (this.player.level().isClientSide) {
+            return;
+        }
+
+        this.access.execute(this::syncLinkedRecipeDisplays);
+    }
+
+    private void syncLinkedRecipeDisplays(Level level, BlockPos tablePos) {
+        if (!(this.player instanceof ServerPlayer serverPlayer)) {
+            return;
+        }
+
+        List<BreakTableLinkedRecipeDisplay> displays = createLinkedRecipeDisplays(level, tablePos);
+        updateLinkedRecipes(displays);
+
+        PacketHandler.INSTANCE.send(
+                PacketDistributor.PLAYER.with(() -> serverPlayer),
+                new LinkedRecipeUpdatePayload(this.containerId, displays)
+        );
+    }
+
+    private List<BreakTableLinkedRecipeDisplay> createLinkedRecipeDisplays(Level level, BlockPos tablePos) {
+        Map<ResourceLocation, BreakTableLinkedRecipeDisplay> displays = new LinkedHashMap<>();
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> visited = new HashSet<>();
+        boolean linkedFanFound = false;
+        boolean waterCatalystFound = false;
+        boolean lavaCatalystFound = false;
+        boolean smokingCatalystFound = false;
+        boolean hauntingCatalystFound = false;
+        ItemStack fanDisplayStack = ItemStack.EMPTY;
+
+        visited.add(tablePos);
+        for (Direction direction : Direction.values()) {
+            queue.add(tablePos.relative(direction));
+        }
+
+        while (!queue.isEmpty() && visited.size() < MAX_LINKED_RECIPE_CATEGORY_SCAN) {
+            BlockPos sourcePos = queue.remove();
+
+            if (!visited.add(sourcePos)) {
+                continue;
+            }
+
+            BlockState sourceState = level.getBlockState(sourcePos);
+            if (!BreakTableLinkedRecipeProviders.isLinkedBlock(level, tablePos, sourcePos, sourceState)) {
+                continue;
+            }
+
+            addLinkedBlockRecipeDisplay(displays, sourceState);
+
+            if (isLinkedFan(sourceState)) {
+                linkedFanFound = true;
+                fanDisplayStack = linkedBlockDisplayStack(sourceState);
+            }
+
+            waterCatalystFound |= isFullWaterSource(level, sourcePos);
+            lavaCatalystFound |= isFullLavaSource(level, sourcePos);
+            smokingCatalystFound |= isSmokingFanCatalyst(sourceState);
+            hauntingCatalystFound |= isHauntingFanCatalyst(sourceState);
+
+            for (Direction direction : Direction.values()) {
+                BlockPos nextPos = sourcePos.relative(direction);
+
+                if (!visited.contains(nextPos)) {
+                    queue.add(nextPos);
+                }
+            }
+        }
+
+        if (linkedFanFound) {
+            if (waterCatalystFound) {
+                addLinkedRecipeDisplay(displays, JEI_FAN_WASHING_CATEGORY, fanDisplayStack);
+            }
+
+            if (lavaCatalystFound) {
+                addLinkedRecipeDisplay(displays, JEI_FAN_BLASTING_CATEGORY, fanDisplayStack);
+            }
+
+            if (smokingCatalystFound) {
+                addLinkedRecipeDisplay(displays, JEI_FAN_SMOKING_CATEGORY, fanDisplayStack);
+            }
+
+            if (hauntingCatalystFound) {
+                addLinkedRecipeDisplay(displays, JEI_FAN_HAUNTING_CATEGORY, fanDisplayStack);
+            }
+        }
+
+        return new ArrayList<>(displays.values());
+    }
+
+    private void addLinkedBlockRecipeDisplay(
+            Map<ResourceLocation, BreakTableLinkedRecipeDisplay> displays,
+            BlockState state
+    ) {
+        ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        ItemStack displayStack = linkedBlockDisplayStack(state);
+
+        if (BLOCK_FURNACE.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_FURNACE_CATEGORY, displayStack);
+        } else if (BLOCK_BREWING_STAND.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_BREWING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_MILLSTONE.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_MILLING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_CRUSHING_WHEEL.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_CRUSHING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_SPOUT.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_SPOUT_FILLING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_MECHANICAL_MIXER.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_MIXING_CATEGORY, displayStack, itemStackForBlock(BLOCK_CREATE_BASIN));
+            addLinkedRecipeDisplay(displays, JEI_AUTOMATIC_BREWING_CATEGORY, displayStack, new ItemStack(Blocks.BREWING_STAND));
+        } else if (BLOCK_CREATE_MECHANICAL_CRAFTER.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_MECHANICAL_CRAFTING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_DEPOT.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_SEQUENCED_ASSEMBLY_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_DEPLOYER.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_DEPLOYING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_MECHANICAL_SAW.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_SAWING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_MECHANICAL_PRESS.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_PRESSING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATE_BASIN.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_COMPACTING_CATEGORY, displayStack);
+        } else if (BLOCK_CREATEADDITION_ROLLING_MILL.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_ROLLING_CATEGORY, displayStack);
+        } else if (BLOCK_FARMERSDELIGHT_COOKING_POT.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_COOKING_POT_CATEGORY, displayStack);
+        } else if (BLOCK_FARMERSDELIGHT_CUTTING_BOARD.equals(blockId)) {
+            addLinkedRecipeDisplay(displays, JEI_CUTTING_BOARD_CATEGORY, displayStack);
+        }
+    }
+
+    private void addLinkedRecipeDisplay(
+            Map<ResourceLocation, BreakTableLinkedRecipeDisplay> displays,
+            ResourceLocation categoryId,
+            ItemStack displayStack
+    ) {
+        addLinkedRecipeDisplay(displays, categoryId, displayStack, ItemStack.EMPTY);
+    }
+
+    private void addLinkedRecipeDisplay(
+            Map<ResourceLocation, BreakTableLinkedRecipeDisplay> displays,
+            ResourceLocation categoryId,
+            ItemStack displayStack,
+            ItemStack secondaryDisplayStack
+    ) {
+        if (displays.containsKey(categoryId)) {
+            return;
+        }
+
+        displays.put(categoryId, new BreakTableLinkedRecipeDisplay(
+                categoryId,
+                displayStack,
+                secondaryDisplayStack,
+                recipeCategoryName(categoryId)
+        ));
+    }
+
+    private ItemStack linkedBlockDisplayStack(BlockState state) {
+        return new ItemStack(state.getBlock().asItem());
+    }
+
+    private ItemStack itemStackForBlock(ResourceLocation blockId) {
+        Block block = ForgeRegistries.BLOCKS.getValue(blockId);
+
+        if (block == null) {
+            return ItemStack.EMPTY;
+        }
+
+        return new ItemStack(block.asItem());
+    }
+
+    private boolean isLinkedFan(BlockState state) {
+        return BLOCK_CREATE_ENCASED_FAN.equals(ForgeRegistries.BLOCKS.getKey(state.getBlock()));
+    }
+
+    private boolean isFullWaterSource(Level level, BlockPos pos) {
+        FluidState fluidState = level.getFluidState(pos);
+        return fluidState.is(FluidTags.WATER) && fluidState.isSource();
+    }
+
+    private boolean isFullLavaSource(Level level, BlockPos pos) {
+        FluidState fluidState = level.getFluidState(pos);
+        return fluidState.is(FluidTags.LAVA) && fluidState.isSource();
+    }
+
+    private boolean isSmokingFanCatalyst(BlockState state) {
+        return state.is(Blocks.FIRE)
+                || isLitCampfire(state, Blocks.CAMPFIRE);
+    }
+
+    private boolean isHauntingFanCatalyst(BlockState state) {
+        return state.is(Blocks.SOUL_FIRE)
+                || isLitCampfire(state, Blocks.SOUL_CAMPFIRE);
+    }
+
+    private boolean isLitCampfire(BlockState state, net.minecraft.world.level.block.Block block) {
+        return state.is(block)
+                && state.hasProperty(CampfireBlock.LIT)
+                && state.getValue(CampfireBlock.LIT);
+    }
+
+    private ItemStack recipeDisplayOutput(List<ItemStack> rawOutputs, int index) {
+        ItemStack output = rawOutputs.get(index);
+
+        if (output.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+
+        if (hasEquivalentPolymorphOutput(rawOutputs, output, index)) {
+            return disambiguatePolymorphOutput(this.matchingOptions.get(index), output);
+        }
+
+        return output.copy();
+    }
+
+    private boolean hasEquivalentPolymorphOutput(List<ItemStack> outputs, ItemStack output, int currentIndex) {
+        for (int index = 0; index < outputs.size(); index++) {
+            if (index == currentIndex) {
+                continue;
+            }
+
+            if (isEquivalentPolymorphOutput(outputs.get(index), output)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean isEquivalentPolymorphOutput(ItemStack left, ItemStack right) {
+        return !left.isEmpty()
+                && !right.isEmpty()
+                && left.getCount() == right.getCount()
+                && ItemStack.isSameItemSameTags(left, right);
+    }
+
+    private ItemStack disambiguatePolymorphOutput(BreakTableRecipeOption option, ItemStack output) {
+        ItemStack displayOutput = output.copy();
+        ResourceLocation recipeId = option.recipe().getId();
+
+        CompoundTag tag = displayOutput.getOrCreateTag();
+        tag.putString(POLYMORPH_RECIPE_TAG, recipeId.toString());
+
+        displayOutput.setHoverName(Component.translatable(
+                "create_break.polymorph.output",
+                output.getHoverName(),
+                recipeCategoryName(option)
+        ));
+
+        return displayOutput;
+    }
+
+    private ResourceLocation recipeCategoryId(BreakTableRecipeOption option) {
+        String optionClassName = option.getClass().getName();
+        String recipeClassName = option.recipe().getClass().getName();
+        RecipeType<?> recipeType = option.recipe().getType();
+
+        if (optionClassName.contains(".minecraft.furnace.")) {
+            return JEI_FURNACE_CATEGORY;
+        }
+
+        if (optionClassName.contains(".minecraft.brewing.")) {
+            return JEI_BREWING_CATEGORY;
+        }
+
+        if (recipeType == RecipeType.SMELTING || recipeType == RecipeType.BLASTING) {
+            return option.getClass() == BreakTableRecipeOption.class
+                    ? JEI_FAN_BLASTING_CATEGORY
+                    : JEI_BLASTING_CATEGORY;
+        }
+
+        if (recipeType == RecipeType.SMOKING) {
+            return option.getClass() == BreakTableRecipeOption.class
+                    ? JEI_FAN_SMOKING_CATEGORY
+                    : JEI_SMOKING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.mixer.") || recipeClassName.contains("MixingRecipe")) {
+            return JEI_MIXING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.basin.") || recipeClassName.contains("CompactingRecipe")) {
+            return JEI_COMPACTING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".farmersdelight.cooking.") || recipeClassName.contains("CookingPotRecipe")) {
+            return JEI_COOKING_POT_CATEGORY;
+        }
+
+        if (optionClassName.contains(".farmersdelight.cutting.") || recipeClassName.contains("CuttingBoardRecipe")) {
+            return JEI_CUTTING_BOARD_CATEGORY;
+        }
+
+        if (optionClassName.contains(".createaddition.rolling.") || recipeClassName.contains("RollingRecipe")) {
+            return JEI_ROLLING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.spout.") || recipeClassName.contains("FillingRecipe")) {
+            return JEI_SPOUT_FILLING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.press.") || recipeClassName.contains("PressingRecipe")) {
+            return JEI_PRESSING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.saw.") || recipeClassName.contains("CuttingRecipe")) {
+            return JEI_SAWING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.millstone.") || recipeClassName.contains("MillingRecipe")) {
+            return JEI_MILLING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.crushing.") || recipeClassName.contains("CrushingRecipe")) {
+            return JEI_CRUSHING_CATEGORY;
+        }
+
+        if (recipeClassName.contains("DeployerApplicationRecipe")) {
+            return JEI_DEPLOYING_CATEGORY;
+        }
+
+        if (recipeClassName.contains("ItemApplicationRecipe")) {
+            return JEI_ITEM_APPLICATION_CATEGORY;
+        }
+
+        if (recipeClassName.contains("SandPaperPolishingRecipe")) {
+            return JEI_SANDPAPER_POLISHING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.deployer.")) {
+            return JEI_DEPLOYING_CATEGORY;
+        }
+
+        if (optionClassName.contains(".create.sequenced.") || recipeClassName.contains("SequencedAssemblyRecipe")) {
+            return JEI_SEQUENCED_ASSEMBLY_CATEGORY;
+        }
+
+        if (recipeClassName.contains("MechanicalCraftingRecipe")) {
+            return JEI_MECHANICAL_CRAFTING_CATEGORY;
+        }
+
+        if (recipeClassName.contains("SplashingRecipe")) {
+            return JEI_FAN_WASHING_CATEGORY;
+        }
+
+        if (recipeClassName.contains("HauntingRecipe")) {
+            return JEI_FAN_HAUNTING_CATEGORY;
+        }
+
+        return JEI_CRAFTING_CATEGORY;
+    }
+
+    private Component recipeCategoryName(BreakTableRecipeOption option) {
+        return recipeCategoryName(recipeCategoryId(option));
+    }
+
+    private Component recipeCategoryName(ResourceLocation categoryId) {
+        if (JEI_MIXING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.mixing");
+        }
+
+        if (JEI_AUTOMATIC_BREWING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.automatic_brewing");
+        }
+
+        if (JEI_COMPACTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.compacting");
+        }
+
+        if (JEI_FURNACE_CATEGORY.equals(categoryId)) {
+            return Component.translatable("gui.jei.category.smelting");
+        }
+
+        if (JEI_BLASTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("gui.jei.category.blasting");
+        }
+
+        if (JEI_SMOKING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("gui.jei.category.smoking");
+        }
+
+        if (JEI_BREWING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("gui.jei.category.brewing");
+        }
+
+        if (JEI_FAN_BLASTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.fan_blasting");
+        }
+
+        if (JEI_FAN_SMOKING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.fan_smoking");
+        }
+
+        if (JEI_FAN_WASHING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.fan_washing");
+        }
+
+        if (JEI_FAN_HAUNTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.fan_haunting");
+        }
+
+        if (JEI_COOKING_POT_CATEGORY.equals(categoryId)) {
+            return Component.translatable("jei.farmersdelight.cooking");
+        }
+
+        if (JEI_CUTTING_BOARD_CATEGORY.equals(categoryId)) {
+            return Component.translatable("jei.farmersdelight.cutting");
+        }
+
+        if (JEI_ROLLING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("createaddition.recipe.rolling");
+        }
+
+        if (JEI_SPOUT_FILLING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.spout_filling");
+        }
+
+        if (JEI_PRESSING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.pressing");
+        }
+
+        if (JEI_SAWING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.wood_cutting");
+        }
+
+        if (JEI_MILLING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.milling");
+        }
+
+        if (JEI_CRUSHING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.crushing");
+        }
+
+        if (JEI_DEPLOYING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.deploying");
+        }
+
+        if (JEI_ITEM_APPLICATION_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.item_application");
+        }
+
+        if (JEI_SANDPAPER_POLISHING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.sandpaper_polishing");
+        }
+
+        if (JEI_SEQUENCED_ASSEMBLY_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.sequenced_assembly");
+        }
+
+        if (JEI_MECHANICAL_CRAFTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create.recipe.mechanical_crafting");
+        }
+
+        if (JEI_CRAFTING_CATEGORY.equals(categoryId)) {
+            return Component.translatable("create_break.recipe.crafting");
+        }
+
+        return Component.literal(categoryId.toString());
+    }
+
     private Optional<BreakTableRecipeOption> getFirstNonFluidOnlyOption() {
         return this.matchingOptions.stream()
                 .filter(option -> !option.isFluidOnlyResult())
@@ -758,7 +1375,7 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         int[] remainingCounts = new int[CRAFT_SLOT_COUNT];
         for (int slot = 0; slot < CRAFT_SLOT_COUNT; slot++) {
             ItemStack stack = this.craftSlots.getItem(slot);
-            remainingCounts[slot] = BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack) ? 0 : stack.getCount();
+            remainingCounts[slot] = stack.getCount();
         }
 
         List<Integer> ingredientSlots = new ArrayList<>();
@@ -777,10 +1394,6 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         for (int slot = 0; slot < CRAFT_SLOT_COUNT; slot++) {
             ItemStack stack = this.craftSlots.getItem(slot);
 
-            if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                continue;
-            }
-
             if (!stack.isEmpty() && ingredient.test(stack)) {
                 candidates++;
             }
@@ -798,10 +1411,6 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
 
         for (int slot = 0; slot < CRAFT_SLOT_COUNT; slot++) {
             ItemStack stack = this.craftSlots.getItem(slot);
-
-            if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
-                continue;
-            }
 
             if (remainingCounts[slot] <= 0 || !ingredient.test(stack)) {
                 continue;
@@ -1039,7 +1648,12 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
         movedStack[0] = craftedStack.copy();
         option.onCrafted(player, craftedCount);
 
-        refreshRecipeOptions(level, tablePos);
+        if (option.shouldRefreshRecipeOptionsAfterBulkCraft()) {
+            refreshRecipeOptions(level, tablePos);
+        } else {
+            refreshRecipeOptionsLightly(level, tablePos, option);
+        }
+
         this.broadcastChanges();
         return true;
     }
@@ -1282,6 +1896,11 @@ public class BreakTableMenu extends RecipeBookMenu<CraftingContainer> {
     }
 
     public void handleStoredItemClick(int index) {
+        if (index < 0 || index >= this.matchingOptions.size()) {
+            return;
+        }
+
+        selectPolymorphRecipe(this.matchingOptions.get(index).recipe().getId());
     }
 
     @Override

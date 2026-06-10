@@ -27,5 +27,21 @@ public class PacketHandler {
         INSTANCE.registerMessage(nextId(), ClickStoredItemPayload.class,
                 ClickStoredItemPayload::encode, ClickStoredItemPayload::decode,
                 ClickStoredItemPayload::handle);
+
+        INSTANCE.registerMessage(nextId(), RememberJeiTransferRecipePayload.class,
+                RememberJeiTransferRecipePayload::encode, RememberJeiTransferRecipePayload::decode,
+                RememberJeiTransferRecipePayload::handle);
+
+        INSTANCE.registerMessage(nextId(), LinkedRecipeUpdatePayload.class,
+                LinkedRecipeUpdatePayload::encode, LinkedRecipeUpdatePayload::decode,
+                LinkedRecipeUpdatePayload::handle);
+
+        INSTANCE.registerMessage(nextId(), FluidResultPreviewPayload.class,
+                FluidResultPreviewPayload::encode, FluidResultPreviewPayload::decode,
+                FluidResultPreviewPayload::handle);
+
+        INSTANCE.registerMessage(nextId(), RequestLinkedRecipesPayload.class,
+                RequestLinkedRecipesPayload::encode, RequestLinkedRecipesPayload::decode,
+                RequestLinkedRecipesPayload::handle);
     }
 }

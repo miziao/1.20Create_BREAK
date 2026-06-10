@@ -4,7 +4,6 @@ import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.equipment.sandPaper.SandPaperPolishingRecipe;
@@ -317,10 +316,6 @@ public class DeployerLinkedRecipeProvider implements BreakTableLinkedRecipeProvi
             List<BreakTableItemSource> alreadyUsed
     ) {
         if (stack.isEmpty()) {
-            return false;
-        }
-
-        if (BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack)) {
             return false;
         }
 

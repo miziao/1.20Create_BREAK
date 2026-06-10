@@ -62,6 +62,10 @@ public class BreakTableRecipeOption {
         return this.consumedSources;
     }
 
+    public Container linkedStorage() {
+        return this.linkedStorage;
+    }
+
     public List<FluidStack> fluidOutputs() {
         return List.of();
     }
@@ -155,6 +159,10 @@ public class BreakTableRecipeOption {
             }
         }
 
+        return true;
+    }
+
+    public boolean shouldRefreshRecipeOptionsAfterBulkCraft() {
         return true;
     }
 

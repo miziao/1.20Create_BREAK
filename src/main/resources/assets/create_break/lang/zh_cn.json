@@ -1,5 +1,12 @@
 {
   "block.create_break.break_table": "突破工作台",
   "container.create_break.break_table": "突破工作台",
-  "itemGroup.create_break_tab": "机动突破"
+  "itemGroup.create_break_tab": "机动突破",
+  "create_break.polymorph.output": "%1$s [%2$s]",
+  "create_break.recipe.crafting": "合成",
+  "create_break.linked_recipes.title": "已链接配方",
+  "create_break.linked_recipes.empty": "暂无配方",
+  "create_break.linked_recipes.expand": "展开已链接配方",
+  "create_break.linked_recipes.collapse": "收起已链接配方",
+  "create_break.linked_recipes.select": "点击选择"
 }

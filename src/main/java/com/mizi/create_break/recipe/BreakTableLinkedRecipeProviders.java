@@ -1,9 +1,12 @@
 package com.mizi.create_break.recipe;
 
-import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
+import com.mizi.create_break.recipe.minecraft.brewing.BrewingStandLinkedRecipeProvider;
+import com.mizi.create_break.recipe.minecraft.furnace.FurnaceLinkedRecipeProvider;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -11,14 +14,19 @@ import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraftforge.fml.ModList;
+import net.minecraftforge.registries.ForgeRegistries;
 import org.slf4j.Logger;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 
@@ -44,8 +52,27 @@ public final class BreakTableLinkedRecipeProviders {
             "com.mizi.create_break.recipe.createaddition.rolling.RollingMillLinkedRecipeProvider"
     };
     private static final String[] FARMERS_DELIGHT_PROVIDER_CLASSES = {
-            "com.mizi.create_break.recipe.farmersdelight.cooking.CookingPotLinkedRecipeProvider"
+            "com.mizi.create_break.recipe.farmersdelight.cooking.CookingPotLinkedRecipeProvider",
+            "com.mizi.create_break.recipe.farmersdelight.cutting.CuttingBoardLinkedRecipeProvider"
     };
+    private static final Set<ResourceLocation> RELAY_BLOCK_IDS = Set.of(
+            id("minecraft", "furnace"),
+            id("minecraft", "brewing_stand"),
+            id("create", "millstone"),
+            id("create", "encased_fan"),
+            id("create", "crushing_wheel"),
+            id("create", "spout"),
+            id("create", "mechanical_mixer"),
+            id("create", "mechanical_crafter"),
+            id("create", "depot"),
+            id("create", "deployer"),
+            id("create", "mechanical_saw"),
+            id("create", "mechanical_press"),
+            id("create", "basin"),
+            id("createaddition", "rolling_mill"),
+            id("farmersdelight", "cooking_pot"),
+            id("farmersdelight", "cutting_board")
+    );
     private static final List<BreakTableLinkedRecipeProvider> PROVIDERS = new ArrayList<>();
     private static final AbstractContainerMenu DUMMY_MENU = new AbstractContainerMenu(null, -1) {
         @Override
@@ -71,6 +98,7 @@ public final class BreakTableLinkedRecipeProviders {
 
     public static boolean isLinkedBlock(Level level, BlockPos tablePos, BlockPos sourcePos, BlockState sourceState) {
         ensureInitialized();
+
         BreakTableRecipeContext context = new BreakTableRecipeContext(level, tablePos, sourcePos, sourceState, EMPTY_INPUTS);
 
         for (BreakTableLinkedRecipeProvider provider : PROVIDERS) {
@@ -79,7 +107,7 @@ public final class BreakTableLinkedRecipeProviders {
             }
         }
 
-        return false;
+        return isRelayBlock(level, sourcePos, sourceState);
     }
 
     public static void collect(Level level, BlockPos tablePos, CraftingContainer inputs, List<BreakTableRecipeOption> recipes) {
@@ -130,6 +158,10 @@ public final class BreakTableLinkedRecipeProviders {
                 }
             }
 
+            if (!linked) {
+                linked = isRelayBlock(level, sourcePos, sourceState);
+            }
+
             if (linked) {
                 for (Direction direction : Direction.values()) {
                     BlockPos nextPos = sourcePos.relative(direction);
@@ -146,6 +178,7 @@ public final class BreakTableLinkedRecipeProviders {
         synchronized (BreakTableLinkedRecipeProviders.class) {
             if (!baseInitialized) {
                 register(new FurnaceLinkedRecipeProvider());
+                register(new BrewingStandLinkedRecipeProvider());
                 baseInitialized = true;
             }
 
@@ -190,5 +223,31 @@ public final class BreakTableLinkedRecipeProviders {
         }
 
         return null;
+    }
+
+    private static boolean isRelayBlock(Level level, BlockPos pos, BlockState state) {
+        ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        return RELAY_BLOCK_IDS.contains(blockId)
+                || isFanCatalyst(level, pos, state);
+    }
+
+    private static boolean isFanCatalyst(Level level, BlockPos pos, BlockState state) {
+        FluidState fluidState = level.getFluidState(pos);
+        return fluidState.is(FluidTags.WATER) && fluidState.isSource()
+                || fluidState.is(FluidTags.LAVA) && fluidState.isSource()
+                || state.is(Blocks.FIRE)
+                || state.is(Blocks.SOUL_FIRE)
+                || isLitCampfire(state, Blocks.CAMPFIRE)
+                || isLitCampfire(state, Blocks.SOUL_CAMPFIRE);
+    }
+
+    private static boolean isLitCampfire(BlockState state, net.minecraft.world.level.block.Block block) {
+        return state.is(block)
+                && state.hasProperty(CampfireBlock.LIT)
+                && state.getValue(CampfireBlock.LIT);
+    }
+
+    private static ResourceLocation id(String namespace, String path) {
+        return Objects.requireNonNull(ResourceLocation.tryBuild(namespace, path));
     }
 }

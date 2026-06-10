@@ -2,9 +2,9 @@ package com.mizi.create_break.recipe.create.fan;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
+import com.mizi.create_break.recipe.BreakTableLinkedRecipeProviders;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe;
@@ -39,8 +39,7 @@ import java.util.Set;
 public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String FAN_ID = "create:encased_fan";
 
-    private static final int MAX_LINK_DISTANCE = 12;
-    private static final int MAX_LINKED_BLOCKS = 128;
+    private static final int MAX_LINKED_BLOCKS = 512;
 
     @Override
     public boolean matches(BreakTableRecipeContext context) {
@@ -365,8 +364,7 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
     }
 
     private boolean canUseStack(ItemStack stack) {
-        return !stack.isEmpty()
-                && !BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
+        return !stack.isEmpty();
     }
 
     private RecipeWrapper singleInput(ItemStack stack) {
@@ -432,13 +430,10 @@ public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipe
                 continue;
             }
 
-            if (!pos.equals(context.tablePos()) && pos.distManhattan(context.tablePos()) > MAX_LINK_DISTANCE) {
-                continue;
-            }
-
             BlockState state = context.level().getBlockState(pos);
 
-            if (!pos.equals(context.tablePos()) && !isLinkBlock(context.level(), pos, state)) {
+            if (!pos.equals(context.tablePos())
+                    && !BreakTableLinkedRecipeProviders.isLinkedBlock(context.level(), context.tablePos(), pos, state)) {
                 continue;
             }
 

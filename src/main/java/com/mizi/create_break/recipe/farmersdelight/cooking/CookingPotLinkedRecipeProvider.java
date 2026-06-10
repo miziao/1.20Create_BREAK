@@ -4,7 +4,6 @@ import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
@@ -274,8 +273,7 @@ public class CookingPotLinkedRecipeProvider implements BreakTableLinkedRecipePro
     }
 
     private boolean canUseStack(ItemStack stack) {
-        return !stack.isEmpty()
-                && !BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
+        return !stack.isEmpty();
     }
 
     private record SourcePool(

@@ -2,6 +2,7 @@ package com.mizi.create_break.recipe.create.deployer;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
+import com.mizi.create_break.recipe.create.ProcessingBonusOutputs;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
@@ -57,25 +58,7 @@ public class DeployerBreakTableRecipeOption extends BreakTableRecipeOption {
 
     @Override
     public void onCrafted(Player player, int craftedCount) {
-        for (int i = 0; i < craftedCount; i++) {
-            rollBonusOutputs(player);
-        }
-    }
-
-    private void rollBonusOutputs(Player player) {
-        for (ProcessingOutput output : this.bonusOutputs) {
-            ItemStack rolled = output.rollOutput();
-
-            if (rolled.isEmpty()) {
-                continue;
-            }
-
-            if (!rolled.isItemEnabled(player.level().enabledFeatures())) {
-                continue;
-            }
-
-            giveOrDrop(player, rolled);
-        }
+        ProcessingBonusOutputs.rollAndGive(player, this.bonusOutputs, craftedCount);
     }
 
     private void damageTool(CraftingContainer inputs) {

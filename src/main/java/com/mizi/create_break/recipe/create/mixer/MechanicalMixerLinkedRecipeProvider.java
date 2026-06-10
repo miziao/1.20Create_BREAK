@@ -5,7 +5,6 @@ import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidInputMatcher;
-import com.mizi.create_break.recipe.fluid.BreakTableFluidOutputs;
 import com.mizi.create_break.recipe.fluid.BreakTableFluidSource;
 import com.mizi.create_break.recipe.storage.BreakTableLinkedStorages;
 import com.simibubi.create.AllRecipeTypes;
@@ -332,10 +331,6 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
                 continue;
             }
 
-            if (isFluidContainer(stack)) {
-                continue;
-            }
-
             sources.add(BreakTableItemSource.craft(slot));
             counts.add(stack.getCount());
         }
@@ -345,10 +340,6 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
                 ItemStack stack = linkedStorage.getItem(slot);
 
                 if (stack.isEmpty()) {
-                    continue;
-                }
-
-                if (isFluidContainer(stack)) {
                     continue;
                 }
 
@@ -422,10 +413,6 @@ public class MechanicalMixerLinkedRecipeProvider implements BreakTableLinkedReci
     private boolean isUsableItemIngredient(Ingredient ingredient) {
         return ingredient != null
                 && (!ingredient.isEmpty() || ingredient.getItems().length > 0);
-    }
-
-    private boolean isFluidContainer(ItemStack stack) {
-        return BreakTableFluidOutputs.shouldIgnoreAsCraftingIngredient(stack);
     }
 
     private ItemStack primaryResult(List<ProcessingOutput> outputs) {
