@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "create_break:block/break_table"
+    }
+  }
+}

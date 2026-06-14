@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "priority": 100,
+  "package": "com.mizi.create_break.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "create_break.refmap.json",
+  "mixins": [
+    "TestMixin",
+    "PolymorphPlayerRecipeSelectionMixin"
+  ],
+  "client": [
+    "client.SelectionWidgetMixin"
+  ],
+  "server": [
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

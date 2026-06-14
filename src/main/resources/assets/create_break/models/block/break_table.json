@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "down": "minecraft:block/oak_planks",
+    "east": "create_break:block/break_table_side",
+    "north": "create_break:block/break_table_front",
+    "particle": "create_break:block/break_table_front",
+    "south": "create_break:block/break_table_side",
+    "up": "create_break:block/break_table_top",
+    "west": "create_break:block/break_table_front"
+  }
+}
