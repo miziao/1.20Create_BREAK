@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.basin;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -22,6 +23,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+@BreakTableLinkedProviderEntry(
+        modId = "create",
+        blocks = "create:basin",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "create:compacting"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "create:compacting",
+                recipeClass = "com.simibubi.create.content.kinetics.mixer.CompactingRecipe"
+        )
+)
 public class BasinCompactingLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String BASIN_ID = "create:basin";
 

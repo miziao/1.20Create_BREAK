@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.sequenced;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -24,6 +25,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+@BreakTableLinkedProviderEntry(
+        modId = "create",
+        blocks = "create:depot",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "create:sequenced_assembly"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "create:sequenced_assembly",
+                recipeClass = "com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe"
+        )
+)
 public class SequencedAssemblyLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String DEPOT_ID = "create:depot";
 

@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.fan;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProviders;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
@@ -36,6 +37,28 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 
+@BreakTableLinkedProviderEntry(
+        modId = "create",
+        blocks = "create:encased_fan",
+        jei = {
+                @BreakTableLinkedProviderEntry.JeiBinding(
+                        category = "create:fan_washing",
+                        recipeClass = "com.simibubi.create.content.kinetics.fan.processing.SplashingRecipe"
+                ),
+                @BreakTableLinkedProviderEntry.JeiBinding(
+                        category = "create:fan_smoking",
+                        recipeClass = "net.minecraft.world.item.crafting.SmokingRecipe"
+                ),
+                @BreakTableLinkedProviderEntry.JeiBinding(
+                        category = "create:fan_blasting",
+                        recipeClass = "net.minecraft.world.item.crafting.AbstractCookingRecipe"
+                ),
+                @BreakTableLinkedProviderEntry.JeiBinding(
+                        category = "create:fan_haunting",
+                        recipeClass = "com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe"
+                )
+        }
+)
 public class FanProcessingLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String FAN_ID = "create:encased_fan";
 

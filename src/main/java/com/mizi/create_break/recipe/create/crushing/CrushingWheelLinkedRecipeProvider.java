@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.crushing;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -22,6 +23,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+@BreakTableLinkedProviderEntry(
+        modId = "create",
+        blocks = "create:crushing_wheel",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "create:crushing"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "create:crushing",
+                recipeClass = "com.simibubi.create.content.kinetics.crusher.AbstractCrushingRecipe"
+        )
+)
 public class CrushingWheelLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final String CRUSHING_WHEEL_ID = "create:crushing_wheel";
 

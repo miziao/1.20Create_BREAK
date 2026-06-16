@@ -1,11 +1,8 @@
 package com.mizi.create_break.recipe;
 
-import com.mizi.create_break.recipe.minecraft.brewing.BrewingStandLinkedRecipeProvider;
-import com.mizi.create_break.recipe.minecraft.furnace.FurnaceLinkedRecipeProvider;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
@@ -19,60 +16,20 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraftforge.fml.ModList;
-import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.forgespi.language.ModFileScanData;
+import org.objectweb.asm.Type;
 import org.slf4j.Logger;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 
 public final class BreakTableLinkedRecipeProviders {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final String MOD_ID_CREATE = "create";
-    private static final String MOD_ID_CREATE_ADDITION = "createaddition";
-    private static final String MOD_ID_FARMERS_DELIGHT = "farmersdelight";
-    private static final String[] CREATE_PROVIDER_CLASSES = {
-            "com.mizi.create_break.recipe.create.millstone.MillstoneLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.fan.FanProcessingLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.crushing.CrushingWheelLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.spout.SpoutLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.mixer.MechanicalMixerLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.crafter.MechanicalCrafterLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.sequenced.SequencedAssemblyLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.deployer.DeployerLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.saw.MechanicalSawLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.press.MechanicalPressLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.create.basin.BasinCompactingLinkedRecipeProvider"
-    };
-    private static final String[] CREATE_ADDITION_PROVIDER_CLASSES = {
-            "com.mizi.create_break.recipe.createaddition.rolling.RollingMillLinkedRecipeProvider"
-    };
-    private static final String[] FARMERS_DELIGHT_PROVIDER_CLASSES = {
-            "com.mizi.create_break.recipe.farmersdelight.cooking.CookingPotLinkedRecipeProvider",
-            "com.mizi.create_break.recipe.farmersdelight.cutting.CuttingBoardLinkedRecipeProvider"
-    };
-    private static final Set<ResourceLocation> RELAY_BLOCK_IDS = Set.of(
-            id("minecraft", "furnace"),
-            id("minecraft", "brewing_stand"),
-            id("create", "millstone"),
-            id("create", "encased_fan"),
-            id("create", "crushing_wheel"),
-            id("create", "spout"),
-            id("create", "mechanical_mixer"),
-            id("create", "mechanical_crafter"),
-            id("create", "depot"),
-            id("create", "deployer"),
-            id("create", "mechanical_saw"),
-            id("create", "mechanical_press"),
-            id("create", "basin"),
-            id("createaddition", "rolling_mill"),
-            id("farmersdelight", "cooking_pot"),
-            id("farmersdelight", "cutting_board")
-    );
     private static final List<BreakTableLinkedRecipeProvider> PROVIDERS = new ArrayList<>();
     private static final AbstractContainerMenu DUMMY_MENU = new AbstractContainerMenu(null, -1) {
         @Override
@@ -86,7 +43,8 @@ public final class BreakTableLinkedRecipeProviders {
         }
     };
     private static final CraftingContainer EMPTY_INPUTS = new TransientCraftingContainer(DUMMY_MENU, 3, 3);
-    private static final Set<String> REGISTERED_OPTIONAL_PROVIDER_CLASSES = new HashSet<>();
+    private static final Type PROVIDER_ENTRY_ANNOTATION = Type.getType(BreakTableLinkedProviderEntry.class);
+    private static final Set<String> REGISTERED_PROVIDER_CLASSES = new HashSet<>();
     private static volatile boolean baseInitialized;
 
     private BreakTableLinkedRecipeProviders() {
@@ -94,6 +52,33 @@ public final class BreakTableLinkedRecipeProviders {
 
     public static void register(BreakTableLinkedRecipeProvider provider) {
         PROVIDERS.add(provider);
+    }
+
+    public static List<BreakTableLinkedRecipeProvider> providers() {
+        ensureInitialized();
+        return List.copyOf(PROVIDERS);
+    }
+
+    public static List<BreakTableJeiRecipeBinding> jeiRecipeBindings() {
+        ensureInitialized();
+
+        List<BreakTableJeiRecipeBinding> bindings = new ArrayList<>();
+        for (BreakTableLinkedRecipeProvider provider : PROVIDERS) {
+            bindings.addAll(provider.jeiRecipeBindings());
+        }
+
+        return bindings;
+    }
+
+    public static List<BreakTableJeiRecipeBinding> jeiTransferBindings() {
+        ensureInitialized();
+
+        List<BreakTableJeiRecipeBinding> bindings = new ArrayList<>();
+        for (BreakTableLinkedRecipeProvider provider : PROVIDERS) {
+            bindings.addAll(provider.jeiTransferBindings());
+        }
+
+        return bindings;
     }
 
     public static boolean isLinkedBlock(Level level, BlockPos tablePos, BlockPos sourcePos, BlockState sourceState) {
@@ -176,35 +161,61 @@ public final class BreakTableLinkedRecipeProviders {
 
     private static void ensureInitialized() {
         synchronized (BreakTableLinkedRecipeProviders.class) {
-            if (!baseInitialized) {
-                register(new FurnaceLinkedRecipeProvider());
-                register(new BrewingStandLinkedRecipeProvider());
-                baseInitialized = true;
+            if (baseInitialized) {
+                return;
             }
 
-            registerOptionalProviders(MOD_ID_CREATE, CREATE_PROVIDER_CLASSES);
-            registerOptionalProviders(MOD_ID_CREATE_ADDITION, CREATE_ADDITION_PROVIDER_CLASSES);
-            registerOptionalProviders(MOD_ID_FARMERS_DELIGHT, FARMERS_DELIGHT_PROVIDER_CLASSES);
+            registerConfiguredProviders();
+            baseInitialized = true;
         }
     }
 
-    private static void registerOptionalProviders(String modId, String... providerClassNames) {
-        if (!ModList.get().isLoaded(modId)) {
-            LOGGER.info("Create Break: optional compat for '{}' is disabled", modId);
+    private static void registerConfiguredProviders() {
+        for (ProviderScanEntry providerEntry : discoverProviderClasses()) {
+            if (isProviderModLoaded(providerEntry.modId())) {
+                registerProviderClass(providerEntry.className());
+            }
+        }
+    }
+
+    private static List<ProviderScanEntry> discoverProviderClasses() {
+        List<ProviderScanEntry> providerClasses = new ArrayList<>();
+
+        for (ModFileScanData scanData : ModList.get().getAllScanData()) {
+            for (ModFileScanData.AnnotationData annotation : scanData.getAnnotations()) {
+                if (!PROVIDER_ENTRY_ANNOTATION.equals(annotation.annotationType())) {
+                    continue;
+                }
+
+                providerClasses.add(new ProviderScanEntry(
+                        annotation.clazz().getClassName(),
+                        annotationModId(annotation.annotationData())
+                ));
+            }
+        }
+
+        return providerClasses;
+    }
+
+    private static String annotationModId(Map<String, Object> annotationData) {
+        Object modId = annotationData.get("modId");
+        return modId instanceof String value && !value.isBlank() ? value : "minecraft";
+    }
+
+    private static boolean isProviderModLoaded(String modId) {
+        return "minecraft".equals(modId) || ModList.get().isLoaded(modId);
+    }
+
+    private static void registerProviderClass(String className) {
+        if (REGISTERED_PROVIDER_CLASSES.contains(className)) {
             return;
         }
 
-        for (String className : providerClassNames) {
-            if (REGISTERED_OPTIONAL_PROVIDER_CLASSES.contains(className)) {
-                continue;
-            }
+        BreakTableLinkedRecipeProvider provider = instantiateProvider(className);
 
-            BreakTableLinkedRecipeProvider provider = instantiateProvider(className);
-
-            if (provider != null) {
-                register(provider);
-                REGISTERED_OPTIONAL_PROVIDER_CLASSES.add(className);
-            }
+        if (provider != null) {
+            register(provider);
+            REGISTERED_PROVIDER_CLASSES.add(className);
         }
     }
 
@@ -226,8 +237,7 @@ public final class BreakTableLinkedRecipeProviders {
     }
 
     private static boolean isRelayBlock(Level level, BlockPos pos, BlockState state) {
-        ResourceLocation blockId = ForgeRegistries.BLOCKS.getKey(state.getBlock());
-        return RELAY_BLOCK_IDS.contains(blockId)
+        return PROVIDERS.stream().anyMatch(provider -> provider.isLinkedBlock(state))
                 || isFanCatalyst(level, pos, state);
     }
 
@@ -247,7 +257,6 @@ public final class BreakTableLinkedRecipeProviders {
                 && state.getValue(CampfireBlock.LIT);
     }
 
-    private static ResourceLocation id(String namespace, String path) {
-        return Objects.requireNonNull(ResourceLocation.tryBuild(namespace, path));
+    private record ProviderScanEntry(String className, String modId) {
     }
 }

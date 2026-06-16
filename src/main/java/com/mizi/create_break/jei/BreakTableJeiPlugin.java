@@ -5,6 +5,8 @@ import com.mizi.create_break.block.BlockRegistry;
 import com.mizi.create_break.client.screen.BreakTableScreen;
 import com.mizi.create_break.menu.BreakTableMenu;
 import com.mizi.create_break.menu.MenuRegistry;
+import com.mizi.create_break.recipe.BreakTableJeiRecipeBinding;
+import com.mizi.create_break.recipe.BreakTableLinkedRecipeProviders;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.IModPlugin;
@@ -61,6 +63,10 @@ public class BreakTableJeiPlugin implements IModPlugin {
                 BreakTableJeiRecipeTransferHandler.create(registration.getTransferHelper(), RecipeTypes.CRAFTING),
                 RecipeTypes.CRAFTING
         );
+
+        for (BreakTableJeiRecipeBinding binding : BreakTableLinkedRecipeProviders.jeiTransferBindings()) {
+            addOptionalRecipeTransferHandler(registration, binding);
+        }
     }
 
     @Override
@@ -68,9 +74,10 @@ public class BreakTableJeiPlugin implements IModPlugin {
         registration.addRecipeCatalysts(RecipeTypes.CRAFTING, BlockRegistry.BREAK_TABLE.get());
         registration.addRecipeCatalysts(RecipeTypes.SMELTING, BlockRegistry.BREAK_TABLE.get());
         registration.addRecipeCatalysts(RecipeTypes.BREWING, BlockRegistry.BREAK_TABLE.get());
-        registerCreateRecipeCatalysts(registration);
-        registerCreateAdditionRecipeCatalysts(registration);
-        registerFarmersDelightRecipeCatalysts(registration);
+
+        for (BreakTableJeiRecipeBinding binding : BreakTableLinkedRecipeProviders.jeiRecipeBindings()) {
+            addOptionalRecipeCatalyst(registration, binding);
+        }
     }
 
     @Override
@@ -84,43 +91,39 @@ public class BreakTableJeiPlugin implements IModPlugin {
         });
     }
 
-    private void registerCreateRecipeCatalysts(IRecipeCatalystRegistration registration) {
-        addOptionalRecipeCatalyst(registration, "create", "milling", "com.simibubi.create.content.kinetics.crusher.AbstractCrushingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "crushing", "com.simibubi.create.content.kinetics.crusher.AbstractCrushingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "pressing", "com.simibubi.create.content.kinetics.press.PressingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "fan_washing", "com.simibubi.create.content.kinetics.fan.processing.SplashingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "fan_smoking", "net.minecraft.world.item.crafting.SmokingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "fan_blasting", "net.minecraft.world.item.crafting.AbstractCookingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "fan_haunting", "com.simibubi.create.content.kinetics.fan.processing.HauntingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "mixing", "com.simibubi.create.content.processing.basin.BasinRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "automatic_shapeless", "com.simibubi.create.content.processing.basin.BasinRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "automatic_brewing", "com.simibubi.create.content.processing.basin.BasinRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "packing", "com.simibubi.create.content.processing.basin.BasinRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "automatic_packing", "com.simibubi.create.content.processing.basin.BasinRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "sawing", "com.simibubi.create.content.kinetics.saw.CuttingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "block_cutting", "com.simibubi.create.compat.jei.category.BlockCuttingCategory$CondensedBlockCuttingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "sandpaper_polishing", "com.simibubi.create.content.equipment.sandPaper.SandPaperPolishingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "item_application", "com.simibubi.create.content.kinetics.deployer.ItemApplicationRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "deploying", "com.simibubi.create.content.kinetics.deployer.DeployerApplicationRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "spout_filling", "com.simibubi.create.content.fluids.transfer.FillingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "automatic_shaped", "net.minecraft.world.item.crafting.CraftingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "mechanical_crafting", "net.minecraft.world.item.crafting.CraftingRecipe");
-        addOptionalRecipeCatalyst(registration, "create", "sequenced_assembly", "com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe");
-    }
-
-    private void registerCreateAdditionRecipeCatalysts(IRecipeCatalystRegistration registration) {
-        addOptionalRecipeCatalyst(registration, "createaddition", "rolling", "com.mrh0.createaddition.recipe.rolling.RollingRecipe");
-    }
-
-    private void registerFarmersDelightRecipeCatalysts(IRecipeCatalystRegistration registration) {
-        addOptionalRecipeCatalyst(registration, "farmersdelight", "cooking", "vectorwing.farmersdelight.common.crafting.CookingPotRecipe");
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private void addOptionalRecipeTransferHandler(
+            IRecipeTransferRegistration registration,
+            BreakTableJeiRecipeBinding binding
+    ) {
+        try {
+            Class recipeClass = Class.forName(binding.recipeClassName());
+            RecipeType recipeType = RecipeType.create(
+                    binding.categoryId().getNamespace(),
+                    binding.categoryId().getPath(),
+                    recipeClass
+            );
+            registration.addRecipeTransferHandler(
+                    BreakTableJeiRecipeTransferHandler.create(registration.getTransferHelper(), recipeType),
+                    recipeType
+            );
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            // Optional integrations are only registered when their recipe classes are available.
+        }
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
-    private void addOptionalRecipeCatalyst(IRecipeCatalystRegistration registration, String namespace, String path, String recipeClassName) {
+    private void addOptionalRecipeCatalyst(
+            IRecipeCatalystRegistration registration,
+            BreakTableJeiRecipeBinding binding
+    ) {
         try {
-            Class recipeClass = Class.forName(recipeClassName);
-            RecipeType<?> recipeType = RecipeType.create(namespace, path, recipeClass);
+            Class recipeClass = Class.forName(binding.recipeClassName());
+            RecipeType<?> recipeType = RecipeType.create(
+                    binding.categoryId().getNamespace(),
+                    binding.categoryId().getPath(),
+                    recipeClass
+            );
             registration.addRecipeCatalysts(recipeType, BlockRegistry.BREAK_TABLE.get());
         } catch (ClassNotFoundException | LinkageError ignored) {
             // Optional integrations are only registered when their recipe classes are available.

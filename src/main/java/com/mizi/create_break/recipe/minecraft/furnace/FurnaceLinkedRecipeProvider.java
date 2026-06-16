@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.minecraft.furnace;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -14,6 +15,14 @@ import net.minecraft.world.level.block.Blocks;
 import java.util.List;
 import java.util.Optional;
 
+@BreakTableLinkedProviderEntry(
+        blocks = "minecraft:furnace",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "minecraft:furnace"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "minecraft:furnace",
+                recipeClass = "net.minecraft.world.item.crafting.SmeltingRecipe"
+        )
+)
 public class FurnaceLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     @Override
     public boolean matches(BreakTableRecipeContext context) {

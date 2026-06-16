@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.create.spout;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -26,6 +27,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+@BreakTableLinkedProviderEntry(
+        modId = "create",
+        blocks = "create:spout",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "create:spout_filling"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "create:spout_filling",
+                recipeClass = "com.simibubi.create.content.fluids.transfer.FillingRecipe"
+        )
+)
 public class SpoutLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final ResourceLocation SPOUT_ID = Objects.requireNonNull(ResourceLocation.tryBuild("create", "spout"));
 

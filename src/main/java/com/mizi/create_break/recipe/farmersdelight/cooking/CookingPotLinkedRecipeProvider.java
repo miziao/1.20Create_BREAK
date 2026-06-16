@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.farmersdelight.cooking;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -19,6 +20,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+@BreakTableLinkedProviderEntry(
+        modId = "farmersdelight",
+        blocks = "farmersdelight:cooking_pot",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "farmersdelight:cooking"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "farmersdelight:cooking",
+                recipeClass = "vectorwing.farmersdelight.common.crafting.CookingPotRecipe"
+        )
+)
 public class CookingPotLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     private static final ResourceLocation COOKING_POT_ID = Objects.requireNonNull(
             ResourceLocation.tryBuild("farmersdelight", "cooking_pot")

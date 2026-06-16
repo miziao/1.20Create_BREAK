@@ -1,6 +1,7 @@
 package com.mizi.create_break.recipe.minecraft.brewing;
 
 import com.mizi.create_break.recipe.BreakTableItemSource;
+import com.mizi.create_break.recipe.BreakTableLinkedProviderEntry;
 import com.mizi.create_break.recipe.BreakTableLinkedRecipeProvider;
 import com.mizi.create_break.recipe.BreakTableRecipeContext;
 import com.mizi.create_break.recipe.BreakTableRecipeOption;
@@ -25,6 +26,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+@BreakTableLinkedProviderEntry(
+        blocks = "minecraft:brewing_stand",
+        displays = @BreakTableLinkedProviderEntry.Display(category = "minecraft:brewing"),
+        jei = @BreakTableLinkedProviderEntry.JeiBinding(
+                category = "minecraft:brewing",
+                recipeClass = "mezz.jei.library.plugins.vanilla.brewing.BrewingRecipe"
+        )
+)
 public class BrewingStandLinkedRecipeProvider implements BreakTableLinkedRecipeProvider {
     @Override
     public boolean matches(BreakTableRecipeContext context) {
